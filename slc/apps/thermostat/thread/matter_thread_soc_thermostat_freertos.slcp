@@ -14,6 +14,7 @@ component:
   - id: device_init
   - id: sl_main
   - id: clock_manager
+  - id: watchdog_manager
   - id: matter_buttons
   - id: matter_leds
 
@@ -27,6 +28,8 @@ component:
   - id: matter_shell
   - id: matter_gatt_static
   - id: matter_provision_default
+  - id: matter_use_ctm
+    condition: [matter_provision_default]
 
   - id: matter_thermostat_app
   - id: app_common

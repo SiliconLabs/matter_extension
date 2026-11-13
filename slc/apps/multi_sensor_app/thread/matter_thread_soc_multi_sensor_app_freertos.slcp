@@ -14,10 +14,7 @@ component:
   - id: device_init
   - id: sl_main
   - id: clock_manager
-  - id: common_token_manager_dynamic
-    condition: [device_series_3]
-  - id: common_token_manager
-    condition: [device_series_3]
+  - id: watchdog_manager
   - id: matter_buttons
   - id: matter_leds
 
@@ -32,6 +29,8 @@ component:
   - id: matter_shell
   - id: matter_gatt_static
   - id: matter_provision_default
+  - id: matter_use_ctm
+    condition: [matter_provision_default]
 
   - id: app_common
   - id: matter_codegen_dm
@@ -82,7 +81,7 @@ requires:
   - name: matter_drivers_series_2
     condition:
       - device_series_3
-      
+
 config_file:
   - path: ../config/sl_matter_sensor_config.h
     file_id: matter_sensor_config
@@ -166,6 +165,8 @@ configuration:
     value: 1
 
   # Default ICD configurations
+  - name: SL_ICD_ENABLE_SELECTIVE_SLEEP
+    value: 0
   - name: SL_IDLE_MODE_DURATION_S
     value: "1800"
   - name: SL_ACTIVE_MODE_DURATION_MS

@@ -9,7 +9,7 @@ sdk_extension:
   - id: matter
     version: "2.10.0"
     vendor: silabs
-  - id: wifi
+  - id: wiseconnect3_sdk
     version: "4.2.0"
     vendor: silabs
 
@@ -64,8 +64,8 @@ component:
   - id: segger_rtt
   #  - id: i2cspm
   #    instance: [sensor]
-  
-  - id: wifi_resources  
+
+  - id: wifi_resources
   - id: sl_si91x_common_flash_nvm3
   - id: sl_si91x_wireless
   - id: wifi

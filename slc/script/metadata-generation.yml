@@ -30,15 +30,15 @@ enabled_variants:
     blurb_suffix: ""
     description_suffix: ""
 
-# Apps that should appear in demos xml but not in templates xml
-templates_exclude:
+# Apps that should be hidden in templates xml but not internal quality
+templates_hidden:
   - matter_thread_soc_zigbee_light_series_2_freertos
-  - matter_thread_soc_code_size_sensor_freertos
 
-# Apps that should appear in templates xml but not in demos xml (as they are not built in ci)
+# Apps that should not appear in demos xml (as they are not built in ci)
 demos_exclude:
   - matter_thread_soc_lighting_app_trustzone_series_3_freertos
   - matter_wifi_917_ncp_lock_app_dual_stack_freertos
+  - matter_mg_soc_generator_firmware_trustzone_freertos
 
 # Hard-coded board lists for templates for any corner cases
 templates_board_overrides:
@@ -54,7 +54,7 @@ templates_board_overrides:
     boards: [brd4186c, brd4187c, brd4120a]
   
   matter_thread_soc_zigbee_light_series_2_internal_freertos:
-    boards: [brd2608a, brd4116a, brd4117a, brd4118a, brd4120a, brd4121a, brd4187c]
+    boards: [brd2608a, brd2608b, brd4116a, brd4117a, brd4118a, brd4120a, brd4121a, brd4187c]
 
 # Apps where demo boards should be derived from CI json files instead of hwfilter
 # Handles special cases where CI only builds subset of boards that support the app based on hwfilter tags
@@ -63,6 +63,7 @@ templates_board_overrides:
 #   - For regular apps: ci_source is the app name in silabs-builds-*.json
 #   - For ncp apps: ci_source is "_ncp_917" (reads from silabs-builds-917-ncp.json)
 #   - For json files handling special cases (eg ncp and trustzone): ci_source is end of json filename (eg "_ncp_917" for silabs-builds-917-ncp.json)
+#   - For generator firmware: ci_source is "gfw-builder" (board list from .github/workflows/gfw-builder.yaml)
 use_ci_boards_for_demos:
   matter_thread_soc_zigbee_light_series_2_internal_freertos: zigbee_light
   matter_wifi_917_ncp_lock_app_freertos: _ncp_917
@@ -70,3 +71,5 @@ use_ci_boards_for_demos:
   matter_wifi_917_ncp_fan_control_app_freertos: _ncp_917
   matter_wifi_917_ncp_window_app_freertos: _ncp_917
   matter_thread_soc_lighting_app_trustzone_series_2_freertos: _trustzone
+  matter_mg_soc_generator_firmware_freertos: gfw-builder
+  matter_siwx917_soc_generator_firmware_freertos: gfw-builder

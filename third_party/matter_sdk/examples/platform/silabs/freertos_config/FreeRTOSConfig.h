@@ -132,6 +132,7 @@ extern uint32_t SystemCoreClock;
 
 #if defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1)
 void sl_matter_em4_check(uint32_t expected_idle_time_ms);
+void sl_matter_em4_cancel(void);
 #endif // defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1)
 
 /*-----------------------------------------------------------
@@ -151,6 +152,7 @@ void sl_matter_em4_check(uint32_t expected_idle_time_ms);
 #define configUSE_TICKLESS_IDLE 1
 #if defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1)
 #define configPRE_SLEEP_PROCESSING(x) sl_matter_em4_check(x)
+#define configPOST_SLEEP_PROCESSING(x) sl_matter_em4_cancel()
 #endif // defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1)
 #elif (SLI_SI91X_MCU_INTERFACE && SL_ICD_ENABLED)
 #define configUSE_TICKLESS_IDLE 1
@@ -216,7 +218,7 @@ extern void vTaskMovedToReadyState(void * xTask);
 // Keep the timerTask at the highest prio as some of our stacks tasks leverage eventing with timers.
 #define configTIMER_TASK_PRIORITY (55) /* Highest priority */
 #define configTIMER_QUEUE_LENGTH (10)
-#define configTIMER_TASK_STACK_DEPTH (1280 / sizeof(StackType_t))
+#define configTIMER_TASK_STACK_DEPTH (512 / sizeof(StackType_t))
 
 #ifdef SLI_SI91X_MCU_INTERFACE
 #ifdef __NVIC_PRIO_BITS
@@ -253,7 +255,7 @@ See http://www.FreeRTOS.org/RTOS-Cortex-M3-M4.html. */
 #define configUSE_PORT_OPTIMISED_TASK_SELECTION (0)
 #define configUSE_TICKLESS_IDLE_SIMPLE_DEBUG (1) /* See into vPortSuppressTicksAndSleep source code for explanation */
 #define configMAX_PRIORITIES (56)
-#define configMINIMAL_STACK_SIZE (320) /* Number of words to use for Idle and Timer stacks */
+#define configMINIMAL_STACK_SIZE (128) /* Number of words to use for Idle and Timer stacks */
 
 #if defined(HEAP_MONITORING) || (defined(TRACING_RUNTIME_STATS) && TRACING_RUNTIME_STATS == 1)
 // Required otherwise all 3 Bluetooth tasks get the same name in the stats

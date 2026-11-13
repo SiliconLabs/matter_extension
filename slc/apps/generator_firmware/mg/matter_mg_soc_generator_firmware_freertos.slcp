@@ -1,0 +1,156 @@
+project_name: matter_mg_soc_generator_firmware_freertos
+label: Matter MG - SoC Generator Firmware FreeRTOS
+description: Demonstrates a sample implementation of Matter Generator Firmware for on-device DAC key-pair and CSR generation and factory provisioning on MG SoC devices.
+category: Matter Application
+quality: production
+package: matter
+
+sdk_extension:
+  - id: matter
+    version: "2.10.0"
+    vendor: silabs
+
+provides:
+  - name: nvm3_custom_init
+
+component:
+  - { id: sl_main }
+  - { id: freertos }
+  - { id: device_init }
+  - { id: cpp_support }
+  - { id: iostream_rtt }
+  - { id: psa_its }
+  - { id: psa_driver }
+  - { id: psa_crypto }
+  - { id: psa_crypto_ecc_secp256r1 }
+  - { id: psa_crypto_sha256 }
+  - { id: psa_crypto_ecdsa }
+  - { id: psa_crypto_cipher_ctr }
+  - { id: mbedtls_pkcs5 }
+  - { id: mbedtls_ecc }
+  - { id: mbedtls_sha }
+  - { id: mbedtls_x509 }
+  - { id: bootloader_app_properties }
+  # Exposes platform/bootloader/common so startup_*.c can include api/application_properties.h
+  - { id: bootloader_interface_headers }
+  - { id: nvm3_default }
+  # Series 2: provide nvm3_default_backend via this component so SLC does not
+  # also select nvm3_default_flash_backend (runtime geometry is set in efr32.cpp).
+  - id: matter_nvm3_runtime_backend
+    condition: [device_series_2]
+  - id: emlib_rmu
+    condition: [device_series_2]
+  - id: hal_emu
+    condition: [device_series_3]
+  # CTM for NVM3 config storage and static secure tokens for DAC/PAI/CD.
+  - { id: matter_use_ctm }
+
+include:
+  - path: ../../../../third_party/matter_sdk/examples/generator-firmware/silabs/include
+  - path: ../../../../third_party/matter_support/provision
+  - path: ../../../../third_party/matter_sdk/examples
+  - path: ../../../../third_party/matter_sdk/examples/platform/silabs
+  - path: ../../../../third_party/matter_sdk/src
+  - path: ../../../../third_party/matter_sdk/src/include
+  - path: ../../../../third_party/matter_sdk/src/platform/silabs
+  - path: ../../../../third_party/matter_sdk/src/platform/silabs/platformAbstraction
+  - path: ../../../../third_party/matter_sdk/zzz_generated/app-common
+  - path: ../../../../third_party/nlassert/include
+  - path: ../../../../third_party/nlio/include
+
+source:
+  - path: ../../../../third_party/matter_sdk/examples/generator-firmware/silabs/include/app.h
+  - path: ../../../../third_party/matter_sdk/examples/generator-firmware/silabs/src/app.cpp
+  - path: ../../../../third_party/matter_sdk/examples/generator-firmware/silabs/src/efr32.cpp
+  - path: ../../../../third_party/matter_sdk/examples/platform/silabs/provision/ProvisionCrypto.h
+  - path: ../../../../third_party/matter_sdk/examples/platform/silabs/provision/ProvisionCryptoPSA.cpp
+  - path: ../../../../third_party/matter_sdk/examples/platform/silabs/provision/ProvisionStorageCustom.cpp
+  - path: ../../../../third_party/matter_sdk/examples/platform/silabs/provision/ProvisionStorageReader.h
+  - path: ../../../../third_party/matter_sdk/examples/platform/silabs/provision/ProvisionStorageReaderCommon.cpp
+  - path: ../../../../third_party/matter_sdk/examples/platform/silabs/provision/ProvisionStorageWriter.h
+  - path: ../../../../third_party/matter_sdk/examples/platform/silabs/provision/ProvisionChannel.h
+  - path: ../../../../third_party/matter_sdk/examples/platform/silabs/provision/ProvisionChannelRTT.cpp
+  - path: ../../../../third_party/matter_sdk/examples/platform/silabs/provision/default/ProvisionStorageReader.cpp
+  - path: ../../../../third_party/matter_sdk/examples/platform/silabs/provision/default/ProvisionStorageWriter.cpp
+  - path: ../../../../third_party/matter_sdk/src/crypto/CHIPCryptoPALPSA.cpp
+  - path: ../../../../third_party/matter_sdk/src/lib/support/Base64.h
+  - path: ../../../../third_party/matter_sdk/src/lib/support/Base64.cpp
+  - path: ../../../../third_party/matter_sdk/src/lib/support/BytesToHex.h
+  - path: ../../../../third_party/matter_sdk/src/lib/support/BytesToHex.cpp
+  - path: ../../../../third_party/matter_sdk/src/lib/support/CHIPMem.cpp
+  - path: ../../../../third_party/matter_sdk/src/lib/support/CHIPPlatformMemory.h
+  - path: ../../../../third_party/matter_sdk/src/lib/support/logging/CHIPLogging.h
+  - path: ../../../../third_party/matter_sdk/src/lib/support/logging/TextOnlyLogging.cpp
+  - path: ../../../../third_party/matter_sdk/src/credentials/DeviceAttestationCredsProvider.cpp
+  - path: ../../../../third_party/matter_sdk/src/platform/silabs/CHIPMem-Platform.cpp
+  - path: ../../../../third_party/matter_sdk/src/platform/silabs/SilabsConfig.h
+  - path: ../../../../third_party/matter_sdk/src/platform/silabs/SilabsConfig.cpp
+    unless: [matter_use_ctm]
+  - path: ../../../../third_party/matter_sdk/src/platform/silabs/Logging.cpp
+  - path: ../../../../third_party/matter_sdk/src/platform/silabs/platformAbstraction/GsdkSpam.cpp
+  - path: ../../../../third_party/matter_sdk/src/platform/silabs/multi-ota/OtaTlvEncryptionKey.h
+  - path: ../../../../third_party/matter_sdk/src/platform/silabs/multi-ota/OtaTlvEncryptionKeyPSA.cpp
+  - path: ../../../../third_party/matter_sdk/src/setup_payload/Base38Encode.h
+  - path: ../../../../third_party/matter_sdk/src/setup_payload/Base38Encode.cpp
+
+library:
+  - path: ../../../../third_party/matter_support/provision/libs/libProvision-m33-hard.a
+
+define:
+  - { name: SL_PROVISION_GENERATOR, value: "1" }
+  - { name: SL_MATTER_PROVISION_CHANNEL_ENABLED, value: "1" }
+  - { name: SL_MATTER_ENABLE_OTA_ENCRYPTION, value: "1" }
+  - { name: SL_MATTER_TEST_EVENT_TRIGGER_ENABLED, value: "1" }
+  - { name: SILABS_PROVISION_PROTOCOL_V1, value: "0" }
+  - { name: CHIP_SYSTEM_CONFIG_USE_SOCKETS, value: "1" }
+  - { name: CHIP_CRYPTO_PLATFORM, value: "1" }
+  - { name: CHIP_LOG_FILTERING, value: "1" }
+  - {
+      name: CHIP_PLATFORM_CONFIG_INCLUDE,
+      value: "<platform/silabs/CHIPPlatformConfig.h>",
+    }
+  - { name: CHIP_SYSTEM_CONFIG_USE_BSD_IFADDRS, value: "0" }
+  - { name: CHIP_CONFIG_MEMORY_MGMT_MALLOC, value: "0" }
+  - { name: CHIP_CONFIG_MEMORY_MGMT_PLATFORM, value: "1" }
+
+toolchain_settings:
+  - { option: optimize, value: size }
+  - { option: cxx_standard, value: c++17 }
+  - { option: gcc_compiler_option, value: -Wno-unused-parameter }
+
+filter:
+  - name: Type
+    value:
+      - SoC Project
+  - name: Difficulty
+    value:
+      - Advanced
+  - name: Wireless Technology
+    value:
+      - Matter
+
+tag:
+  - prebuilt_demo
+  - hardware:rf:band:2400
+  - hwfilter:device:device_efx
+  - hidden
+
+readme:
+  - path: ./README.md
+ui_hints:
+  highlight:
+    - path: README.md
+      focus: true
+
+post_build:
+  profile: application
+
+template_contribution:
+  - name: lockbits_size
+    value: 8192
+  - name: memory_flash_size
+    value: 0x1a4000
+    condition: [SIMG301M114KIH]
+  - name: code_region1_size
+    value: 0x118000
+    condition: [SIMG301M114KIH]

@@ -14,10 +14,7 @@ component:
   - id: device_init
   - id: sl_main
   - id: clock_manager
-  - id: common_token_manager_dynamic
-    condition: [device_series_3]
-  - id: common_token_manager
-    condition: [device_series_3]
+  - id: watchdog_manager
   - id: matter_buttons
   - id: matter_leds
 
@@ -34,6 +31,8 @@ component:
   - id: matter_lock
   - id: app_common
   - id: matter_provision_default
+  - id: matter_use_ctm
+    condition: [matter_provision_default]
 
   - id: matter_codegen_dm
   - id: matter_access_control
@@ -149,6 +148,8 @@ configuration:
     condition: [device_series_3]
 
   # Default ICD configurations
+  - name: SL_ICD_ENABLE_SELECTIVE_SLEEP
+    value: 0
   - name: SL_IDLE_MODE_DURATION_S
     value: "600"
   - name: SL_ACTIVE_MODE_DURATION_MS

@@ -19,6 +19,7 @@
 #include "sl_component_catalog.h"
 #include <ChipShellCollection.h>
 #include <cmsis_os2.h>
+#include <cstring>
 #include <lib/core/CHIPCore.h>
 #include <lib/shell/Engine.h>
 #include <lib/shell/commands/Help.h>
@@ -30,10 +31,26 @@
 #include <lib/support/StringBuilder.h>
 #endif // SL_CATALOG_CLI_PRESENT
 #ifdef SL_WIFI
+#include <lib/shell/commands/WiFi.h>
 #include <platform/CHIPDeviceLayer.h>
 #include <platform/silabs/NetworkCommissioningWiFiDriver.h>
-#include <lib/shell/commands/WiFi.h>
 #endif // SL_WIFI
+
+#if (defined(SL_MATTER_ENABLE_SERVICES) && SL_MATTER_ENABLE_SERVICES)
+#include "AppEvent.h"
+#include "BaseApplication.h"
+#include <lib/shell/Command.h>
+#include <lib/support/CodeUtils.h>
+
+#if defined(SL_MATTER_ENABLE_HTTP_SERVICE) && SL_MATTER_ENABLE_HTTP_SERVICE
+#include "https_offload_example.h"
+#endif // SL_MATTER_ENABLE_HTTP_SERVICE
+
+#if defined(SL_MATTER_ENABLE_MQTT_SERVICE) && SL_MATTER_ENABLE_MQTT_SERVICE
+#include "mqtt_example.h"
+#endif // SL_MATTER_ENABLE_MQTT_SERVICE
+
+#endif // SL_MATTER_ENABLE_SERVICES
 
 using namespace ::chip;
 using Shell::Engine;
@@ -44,7 +61,7 @@ using Shell::streamer_printf;
 namespace {
 
 constexpr uint32_t kShellProcessFlag   = 1;
-constexpr uint32_t kShellTaskStackSize = 2048;
+constexpr uint32_t kShellTaskStackSize = 1024;
 uint8_t shellTaskStack[kShellTaskStackSize];
 osThread_t shellTaskControlBlock;
 constexpr osThreadAttr_t kShellTaskAttr = { .name       = "shell",
@@ -144,6 +161,70 @@ void RegisterCommands()
 
 } // namespace MemoryShellCommands
 
+#if defined(SL_MATTER_ENABLE_SERVICES) && SL_MATTER_ENABLE_SERVICES
+
+namespace DemoShellCommands {
+
+CHIP_ERROR DemoHelpHandler(int /* argc */, char ** /* argv */)
+{
+    streamer_printf(streamer_get(), "Usage: demo <service>\r\n");
+
+#if defined(SL_MATTER_ENABLE_HTTP_SERVICE) && SL_MATTER_ENABLE_HTTP_SERVICE
+    streamer_printf(streamer_get(), "  http  Run HTTPS PUT/GET/POST on the AppTask thread\r\n");
+#endif // SL_MATTER_ENABLE_HTTP_SERVICE
+
+#if defined(SL_MATTER_ENABLE_MQTT_SERVICE) && SL_MATTER_ENABLE_MQTT_SERVICE
+    streamer_printf(streamer_get(), "  mqtt  Run MQTT connect/subscribe/publish on the AppTask thread\r\n");
+#endif // SL_MATTER_ENABLE_MQTT_SERVICE
+
+    return CHIP_NO_ERROR;
+}
+
+CHIP_ERROR DemoCommandHandler(int argc, char ** argv)
+{
+    if (argc == 0)
+    {
+        return DemoHelpHandler(argc, argv);
+    }
+
+    VerifyOrReturnError(argc == 1, CHIP_ERROR_INVALID_ARGUMENT);
+
+    AppEvent event = {};
+    event.Type     = AppEvent::kEventType_Timer;
+
+#if defined(SL_MATTER_ENABLE_HTTP_SERVICE) && SL_MATTER_ENABLE_HTTP_SERVICE
+    if (strcmp(argv[0], "http") == 0)
+    {
+        streamer_printf(streamer_get(), "Posting HTTPS PUT/GET/POST to AppTask\r\n");
+        event.Handler = HttpsRunAppEvent;
+        BaseApplication::PostEvent(&event);
+        return CHIP_NO_ERROR;
+    }
+#endif // SL_MATTER_ENABLE_HTTP_SERVICE
+
+#if defined(SL_MATTER_ENABLE_MQTT_SERVICE) && SL_MATTER_ENABLE_MQTT_SERVICE
+    if (strcmp(argv[0], "mqtt") == 0)
+    {
+        streamer_printf(streamer_get(), "Posting MQTT connect/subscribe/publish to AppTask\r\n");
+        event.Handler = MqttRunAppEvent;
+        BaseApplication::PostEvent(&event);
+        return CHIP_NO_ERROR;
+    }
+#endif // SL_MATTER_ENABLE_MQTT_SERVICE
+
+    streamer_printf(streamer_get(), "Unknown service: %s\r\n", argv[0]);
+    return DemoHelpHandler(0, nullptr);
+}
+
+void RegisterCommands()
+{
+    static const Shell::Command sDemoCmd = { &DemoCommandHandler, "demo", "Run a Matter service demo: demo <http|mqtt>" };
+    Engine::Root().RegisterCommands(&sDemoCmd, 1);
+}
+
+} // namespace DemoShellCommands
+#endif // SL_MATTER_ENABLE_SERVICES
+
 #if defined(SL_CATALOG_WATCHDOG_MANAGER_PRESENT) && defined(SL_MATTER_TEST_WATCHDOG)
 #include "sl_watchdog_manager.h"
 
@@ -163,7 +244,7 @@ CHIP_ERROR WatchdogCommandHandler(int argc, char ** argv)
 
 CHIP_ERROR ForceWatchdogStarvation([[maybe_unused]] int argc, [[maybe_unused]] char ** argv)
 {
-    streamer_printf(streamer_get(), "Watchdog being starved, expect a reboot\r\n");
+    streamer_printf(streamer_get(), "Watchdog starvation started\r\n");
     while (1)
     {
         __NOP();
@@ -212,6 +293,11 @@ void startShellTask()
 #endif // SL_CATALOG_WATCHDOG_MANAGER_PRESENT && SL_MATTER_TEST_WATCHDOG
 
     MemoryShellCommands::RegisterCommands();
+
+#if defined(SL_MATTER_ENABLE_SERVICES) && SL_MATTER_ENABLE_SERVICES
+    DemoShellCommands::RegisterCommands();
+#endif // SL_MATTER_ENABLE_SERVICES
+
     shellTaskHandle = osThreadNew(MatterShellTask, nullptr, &kShellTaskAttr);
     VerifyOrDie(shellTaskHandle);
 }

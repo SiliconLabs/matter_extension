@@ -31,7 +31,16 @@ requires:
       - brd4343c
   - name: matter_lcd_917SOC
     condition:
+      - brd4343s
+  - name: matter_lcd_917SOC
+    condition:
       - brd9084b
+  - name: matter_lcd_917SOC
+    condition:
+      - brd9084c
+  - name: matter_lcd_917SOC
+    condition:
+      - brd9084d
 
 # Keep this requirement under matter_lcd_917SOC's
   - name: matter_qr_code

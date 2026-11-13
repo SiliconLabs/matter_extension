@@ -14,10 +14,7 @@ component:
   - id: device_init
   - id: sl_main
   - id: clock_manager
-  - id: common_token_manager_dynamic
-    condition: [device_series_3]
-  - id: common_token_manager
-    condition: [device_series_3]
+  - id: watchdog_manager
   - id: matter_buttons
   - id: matter_leds
   - id: matter
@@ -29,6 +26,8 @@ component:
   - id: matter_shell
   - id: matter_gatt_static
   - id: matter_provision_default
+  - id: matter_use_ctm
+    condition: [matter_provision_default]
   - id: matter_log_uart
   - id: app_common
   - id: matter_evse

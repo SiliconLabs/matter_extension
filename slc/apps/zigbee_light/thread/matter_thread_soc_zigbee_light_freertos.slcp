@@ -8,6 +8,7 @@ description: Demonstrates a sample implementation of a Matter and Zigbee multipr
 component:
   - id: device_init
   - id: clock_manager
+  - id: watchdog_manager
   - id: rail_mux
   - id: sl_main
   # Needed to use Network Analyser
@@ -92,6 +93,7 @@ component:
   - { id: app_common }
   - { id: matter_codegen_dm }
   - { id: matter_provision_default }
+  - { id: matter_use_ctm, condition: [matter_provision_default] }
   - { id: matter_log_uart }
   - { id: matter_zigbee_multiprotocol_common }
   - { id: matter_ble_side_channel }

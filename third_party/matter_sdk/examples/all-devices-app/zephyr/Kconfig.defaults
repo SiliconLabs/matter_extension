@@ -34,13 +34,17 @@ config CHIP_ENABLE_PAIRING_AUTOSTART
 config CHIP_DATA_MODEL_CODEDRIVEN
 	default y
 
+config CHIP_ENABLE_GROUPCAST
+	default y
+
+config CHIP_PERSISTENT_SUBSCRIPTIONS
+	default y
+
 config CHIP_OTA_REQUESTOR
 	default n
-	imply STREAM_FLASH
-	imply STREAM_FLASH_ERASE
 
 config IMG_MANAGER
-	default y if CHIP_OTA_REQUESTOR
+	default y if CHIP_OTA_BACKEND_MCUBOOT
 
 config STREAM_FLASH
 	default n
@@ -49,7 +53,11 @@ config STREAM_FLASH_ERASE
 	default n
 
 config BOOTLOADER_MCUBOOT
-	default y if CHIP_OTA_REQUESTOR
+	default y if CHIP_OTA_BACKEND_MCUBOOT
+
+config CHIP_OTA_BACKEND_MCUBOOT
+	imply STREAM_FLASH
+	imply STREAM_FLASH_ERASE
 
 config BT
 	default y

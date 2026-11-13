@@ -9,7 +9,7 @@ sdk_extension:
   - id: matter
     version: "2.10.0"
     vendor: silabs
-  - id: wifi
+  - id: wiseconnect3_sdk
     version: "4.2.0"
     vendor: silabs
 
@@ -31,6 +31,8 @@ component:
 
   - id: app_common
   - id: matter_provision_default
+  - id: matter_use_ctm
+    condition: [matter_provision_default]
 
   - id: mbedtls_entropy_default_aws
     condition: [matter_aws]

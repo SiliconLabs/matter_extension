@@ -20,6 +20,15 @@
  *      PSA Crypto API based implementation of CHIP crypto primitives
  */
 
+// These are only needed for the mbedTLS-based SPAKE2+ fallback. Platforms with a
+// PSA SPAKE2+ driver don't need these private headers.
+// TODO(#71479): Remove once a PSA SPAKE2+ driver is available for all platforms.
+#if !defined(CHIP_CRYPTO_SPAKE2P_PSA) || !CHIP_CRYPTO_SPAKE2P_PSA
+#define MBEDTLS_DECLARE_PRIVATE_IDENTIFIERS
+#include <mbedtls/private/bignum.h>
+#include <mbedtls/private/ecp.h>
+#endif
+
 #include <crypto/CHIPCryptoPALPSA.h>
 #include <crypto/CHIPCryptoPALmbedTLS.h>
 
@@ -34,9 +43,11 @@
 
 #include <psa/crypto.h>
 
-#include <mbedtls/bignum.h>
-#include <mbedtls/ecp.h>
 #include <mbedtls/error.h>
+#include <mbedtls/md.h>
+#include <mbedtls/pk.h>
+#include <mbedtls/platform_util.h>
+#include <mbedtls/x509.h>
 #include <mbedtls/x509_csr.h>
 
 #include <cinttypes>
@@ -47,9 +58,6 @@
 #if defined(MBEDTLS_X509_CRT_PARSE_C)
 #include <mbedtls/x509_crt.h>
 #endif // defined(MBEDTLS_X509_CRT_PARSE_C)
-#include <mbedtls/md.h>
-#include <mbedtls/x509.h>
-#include <mbedtls/x509_csr.h>
 
 #if defined(MBEDTLS_ERROR_C)
 #include <mbedtls/error.h>
@@ -1786,26 +1794,32 @@ CHIP_ERROR ExtractPubkeyFromX509Cert(const ByteSpan & certificate, Crypto::P256P
 #if defined(MBEDTLS_X509_CRT_PARSE_C)
     CHIP_ERROR error = CHIP_NO_ERROR;
     mbedtls_x509_crt mbed_cert;
-    mbedtls_ecp_keypair * keypair = nullptr;
-    size_t pubkey_size            = 0;
+    size_t pubkey_size = 0;
 
     mbedtls_x509_crt_init(&mbed_cert);
 
     int result = mbedtls_x509_crt_parse(&mbed_cert, Uint8::to_const_uchar(certificate.data()), certificate.size());
     VerifyOrExit(result == 0, error = CHIP_ERROR_INTERNAL);
 
-    VerifyOrExit(mbedtls_pk_get_type(&(mbed_cert.CHIP_CRYPTO_PAL_PRIVATE_X509(pk))) == MBEDTLS_PK_ECKEY,
-                 error = CHIP_ERROR_INVALID_ARGUMENT);
-
-    keypair = mbedtls_pk_ec(mbed_cert.CHIP_CRYPTO_PAL_PRIVATE_X509(pk));
-    VerifyOrExit(keypair->CHIP_CRYPTO_PAL_PRIVATE(grp).id == MapECPGroupId(pubkey.Type()), error = CHIP_ERROR_INVALID_ARGUMENT);
     // Copy the public key from the cert in raw point format
-    result =
-        mbedtls_ecp_point_write_binary(&keypair->CHIP_CRYPTO_PAL_PRIVATE(grp), &keypair->CHIP_CRYPTO_PAL_PRIVATE(Q),
-                                       MBEDTLS_ECP_PF_UNCOMPRESSED, &pubkey_size, Uint8::to_uchar(pubkey.Bytes()), pubkey.Length());
+    {
+        mbedtls_svc_key_id_t key_id     = MBEDTLS_SVC_KEY_ID_INIT;
+        psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+        psa_status_t status;
 
-    VerifyOrExit(result == 0, error = CHIP_ERROR_INTERNAL);
-    VerifyOrExit(pubkey_size == pubkey.Length(), error = CHIP_ERROR_INTERNAL);
+        status =
+            mbedtls_pk_get_psa_attributes(&mbed_cert.CHIP_CRYPTO_PAL_PRIVATE_X509(pk), PSA_KEY_USAGE_VERIFY_MESSAGE, &attributes);
+        VerifyOrExit(status == PSA_SUCCESS, _log_PSA_error(status); error = CHIP_ERROR_INTERNAL);
+
+        // PSA import validates key type and curve (P-256) via attributes; non-matching keys are rejected here.
+        status = mbedtls_pk_import_into_psa(&mbed_cert.CHIP_CRYPTO_PAL_PRIVATE_X509(pk), &attributes, &key_id);
+        VerifyOrExit(status == PSA_SUCCESS, _log_PSA_error(status); error = CHIP_ERROR_INTERNAL);
+
+        status = psa_export_public_key(key_id, Uint8::to_uchar(pubkey.Bytes()), pubkey.Length(), &pubkey_size);
+        psa_destroy_key(key_id);
+        VerifyOrExit(status == PSA_SUCCESS, _log_PSA_error(status); error = CHIP_ERROR_INTERNAL);
+        VerifyOrExit(pubkey_size == pubkey.Length(), error = CHIP_ERROR_INTERNAL);
+    }
 
 exit:
     _log_mbedTLS_error(result);
@@ -2177,10 +2191,8 @@ CHIP_ERROR ExtractSerialNumberFromX509Cert(const ByteSpan & certificate, Mutable
 
     p   = mbed_cert.CHIP_CRYPTO_PAL_PRIVATE_X509(serial).CHIP_CRYPTO_PAL_PRIVATE_X509(p);
     len = mbed_cert.CHIP_CRYPTO_PAL_PRIVATE_X509(serial).CHIP_CRYPTO_PAL_PRIVATE_X509(len);
-    VerifyOrExit(len <= serialNumber.size(), error = CHIP_ERROR_BUFFER_TOO_SMALL);
 
-    memcpy(serialNumber.data(), p, len);
-    serialNumber.reduce_size(len);
+    SuccessOrExit(error = StripDerIntegerSignByte(ByteSpan(p, len), serialNumber));
 
 exit:
     _log_mbedTLS_error(result);
@@ -2361,8 +2373,6 @@ CHIP_ERROR VerifyCertificateSigningRequest(const uint8_t * csr_buf, size_t csr_l
     CHIP_ERROR error   = CHIP_NO_ERROR;
     size_t pubkey_size = 0;
 
-    mbedtls_ecp_keypair * keypair = nullptr;
-
     P256ECDSASignature signature;
     MutableByteSpan out_raw_sig_span(signature.Bytes(), signature.Capacity());
 
@@ -2374,16 +2384,27 @@ CHIP_ERROR VerifyCertificateSigningRequest(const uint8_t * csr_buf, size_t csr_l
 
     // Verify the signature algorithm and public key type
     VerifyOrExit(csr.CHIP_CRYPTO_PAL_PRIVATE(sig_md) == MBEDTLS_MD_SHA256, error = CHIP_ERROR_UNSUPPORTED_SIGNATURE_TYPE);
-    VerifyOrExit(csr.CHIP_CRYPTO_PAL_PRIVATE(sig_pk) == MBEDTLS_PK_ECDSA, error = CHIP_ERROR_WRONG_KEY_TYPE);
 
-    keypair = mbedtls_pk_ec(csr.CHIP_CRYPTO_PAL_PRIVATE_X509(pk));
+    VerifyOrExit(csr.CHIP_CRYPTO_PAL_PRIVATE(sig_pk) == MBEDTLS_PK_SIGALG_ECDSA, error = CHIP_ERROR_WRONG_KEY_TYPE);
 
     // Copy the public key from the CSR
-    result = mbedtls_ecp_point_write_binary(&keypair->CHIP_CRYPTO_PAL_PRIVATE(grp), &keypair->CHIP_CRYPTO_PAL_PRIVATE(Q),
-                                            MBEDTLS_ECP_PF_UNCOMPRESSED, &pubkey_size, Uint8::to_uchar(pubkey), pubkey.Length());
+    {
+        mbedtls_svc_key_id_t key_id     = MBEDTLS_SVC_KEY_ID_INIT;
+        psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
 
-    VerifyOrExit(result == 0, error = CHIP_ERROR_INTERNAL);
-    VerifyOrExit(pubkey_size == pubkey.Length(), error = CHIP_ERROR_INTERNAL);
+        psa_status_t status =
+            mbedtls_pk_get_psa_attributes(&csr.CHIP_CRYPTO_PAL_PRIVATE_X509(pk), PSA_KEY_USAGE_VERIFY_MESSAGE, &attributes);
+        VerifyOrExit(status == PSA_SUCCESS, _log_PSA_error(status); error = CHIP_ERROR_INTERNAL);
+
+        // PSA import validates key type and curve (P-256) via attributes; non-matching keys are rejected here.
+        status = mbedtls_pk_import_into_psa(&csr.CHIP_CRYPTO_PAL_PRIVATE_X509(pk), &attributes, &key_id);
+        VerifyOrExit(status == PSA_SUCCESS, _log_PSA_error(status); error = CHIP_ERROR_INTERNAL);
+
+        status = psa_export_public_key(key_id, Uint8::to_uchar(pubkey), pubkey.Length(), &pubkey_size);
+        psa_destroy_key(key_id);
+        VerifyOrExit(status == PSA_SUCCESS, _log_PSA_error(status); error = CHIP_ERROR_INTERNAL);
+        VerifyOrExit(pubkey_size == pubkey.Length(), error = CHIP_ERROR_INTERNAL);
+    }
 
     // Convert DER signature to raw signature
     error = EcdsaAsn1SignatureToRaw(kP256_FE_Length,

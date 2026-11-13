@@ -1,4 +1,3 @@
-
 project_name: matter_wifi_917_ncp_lock_app_dual_stack_freertos
 label: Matter WiFi - 917 NCP Lock Dual Stack FreeRTOS
 description: Demonstrates a sample implementation of a 917 NCP Matter over Wi-Fi door lock app with BLE on host (Dual stack - IPV6 on EFR32, IPV4 on SiWx917)
@@ -10,7 +9,7 @@ sdk_extension:
   - id: matter
     version: "2.10.0"
     vendor: silabs
-  - id: wifi
+  - id: wiseconnect3_sdk
     version: "4.2.0"
     vendor: silabs
 
@@ -32,6 +31,8 @@ component:
   - id: matter_lock
   - id: app_common
   - id: matter_provision_default
+  - id: matter_use_ctm
+    condition: [matter_provision_default]
 
   - id: matter_codegen_dm
   - id: mbedtls_x509_use_aws

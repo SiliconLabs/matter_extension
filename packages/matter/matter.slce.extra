@@ -137,6 +137,8 @@ components:
   - matter_door_lock
   - matter_drivers_series_2
   - matter_dual_stack
+  - matter_ecdsa_deterministic_default
+  - matter_ecdsa_deterministic_stub
   - matter_ecosystem_information
   - matter_efr32_ncp
   - matter_electrical_energy_measurement
@@ -214,6 +216,7 @@ components:
   - matter_nlio
   - matter_no_debug
   - matter_no_lcd_shell
+  - matter_nvm3_runtime_backend
   - matter_occupancy_sensor
   - matter_on_off
   - matter_onoff_plug
@@ -366,8 +369,9 @@ extra_files:
   - matter_docs.xml
   - matter_templates.xml
   - packages/.prerelease
-  - packages/README.md
+  - packages/DEVELOPER_README.md
   - packages/_shared/base_recipe.py
+  - packages/_shared/release_stream_channel
   - packages/build_app.sh
   - packages/matter/conanfile.py
   - packages/matter/matter.slce.extra
@@ -378,6 +382,13 @@ extra_files:
   - provision.mattpconf
   - provision/support/JLinkDevices.xml
   - provision/support/efr32mg26/EFR32XG26.JLinkScript
+  - renode_integration/guest/dts/zynqmp-matter-linux.dts
+  - renode_integration/guest/rootfs-overlay/etc/init.d/S99matter-services
+  - renode_integration/guest/rootfs-overlay/usr/bin/chip-tool
+  - renode_integration/guest/rootfs-overlay/usr/bin/matter-thread-init
+  - renode_integration/resc/matter-sim-full.resc
+  - renode_integration/resc/matter-sim.resc
+  - renode_integration/sim-manifest.json
   - requirements.txt
   - slc/build-pkg.sh
   - slc/build.sh
@@ -640,6 +651,8 @@ extra_files:
   - slc/component/matter-platform/config/matter_includes.slcc
   - slc/component/matter-platform/cpc/matter_cpc.slcc
   - slc/component/matter-platform/crypto/matter_crypto.slcc
+  - slc/component/matter-platform/crypto/matter_ecdsa_deterministic_default.slcc
+  - slc/component/matter-platform/crypto/matter_ecdsa_deterministic_stub.slcc
   - slc/component/matter-platform/device-attestation-credentials/matter_provision_channel.slcc
   - slc/component/matter-platform/device-attestation-credentials/matter_provision_default.slcc
   - slc/component/matter-platform/device-attestation-credentials/matter_provision_flash.slcc
@@ -660,6 +673,7 @@ extra_files:
   - slc/component/matter-platform/matter_platform_siwx917.slcc
   - slc/component/matter-platform/memory-monitoring/matter_memory_monitoring.slcc
   - slc/component/matter-platform/mmic/matter_ncp.slcc
+  - slc/component/matter-platform/nvm3/matter_nvm3_runtime_backend.slcc
   - slc/component/matter-platform/ota/matter_multi_image_custom_processor.slcc
   - slc/component/matter-platform/ota/matter_multi_image_ota.slcc
   - slc/component/matter-platform/ota/matter_multi_image_ota_encryption.slcc
@@ -750,9 +764,8 @@ extra_files:
   - slc/script/templates.xml.j2
   - slc/script/update_version.py
   - slc/script/validate_app_standardization.py
-  - slc/script/validate_components.py
   - slc/script/validate_demo_images.py
-  - slc/script/validate_matter_templates.py
+  - slc/script/validate_extension.py
   - slc/script/verify_package_matter.py
   - slc/script/verify_vendor_silabs.py
   - slc/sl_build.py
@@ -777,6 +790,11 @@ extra_files:
   - src/app/zap-templates/templates/app/slc_compatibility/metadata.zapt
   - src/app/zap-templates/templates/app/slc_compatibility/static-cluster-config.h.zapt
   - src/app/zap-templates/zcl/zcl.json
+  - tools/code_size_tools/code_size_viewer.py
+  - tools/code_size_tools/csv_parser.py
+  - tools/code_size_tools/html_report.py
+  - tools/code_size_tools/map_parser.py
+  - tools/code_size_tools/requirements.txt
   - tools/console/README.md
   - tools/console/console_log_parser.py
   - tools/console/console_ui.py
@@ -2360,6 +2378,7 @@ extra_files:
   - third_party/matter_sdk/src/app/icd/server/tests/BUILD.gn
   - third_party/matter_sdk/src/app/icd/server/tests/ICDConfigurationDataTestAccess.h
   - third_party/matter_sdk/src/app/icd/server/tests/TestDefaultICDCheckInBackOffStrategy.cpp
+  - third_party/matter_sdk/src/app/icd/server/tests/TestICDCheckInSender.cpp
   - third_party/matter_sdk/src/app/icd/server/tests/TestICDConfigurationData.cpp
   - third_party/matter_sdk/src/app/icd/server/tests/TestICDManager.cpp
   - third_party/matter_sdk/src/app/icd/server/tests/TestICDMonitoringTable.cpp

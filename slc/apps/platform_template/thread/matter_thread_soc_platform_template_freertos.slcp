@@ -14,11 +14,7 @@ component:
   - id: device_init
   - id: sl_main
   - id: clock_manager
-  - id: common_token_manager_dynamic
-    condition: [device_series_3]
-  - id: common_token_manager
-    condition: [device_series_3]
-    
+  - id: watchdog_manager
   - id: matter
   - id: matter_platform_mg
   - id: matter_ble
@@ -27,6 +23,8 @@ component:
   - id: matter_crypto
   - id: matter_gatt_static
   - id: matter_provision_default
+  - id: matter_use_ctm
+    condition: [matter_provision_default]
   - id: matter_platform_template
 
   - id: app_common
@@ -152,6 +150,9 @@ configuration:
     value: 1
 
   # Default ICD configurations
+  - name: SL_ICD_ENABLE_SELECTIVE_SLEEP
+    value: 0
+    condition: [matter_icd_core]
   - name: CHIP_CONFIG_ENABLE_ICD_LIT
     value: 1
     condition: [matter_icd_core]

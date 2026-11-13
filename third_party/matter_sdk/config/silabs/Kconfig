@@ -15,6 +15,7 @@
 #
 
 rsource "../zephyr/Kconfig"
+rsource "chip-module/Kconfig"
 
 if CHIP
 menu "Silabs Matter Config"
@@ -28,6 +29,10 @@ config CHIP_DEVICE_VENDOR_NAME
 config CHIP_OTA_REQUESTOR
 	bool "Enable OTA Requestor"
 	default n
+# OTA backends are defined in config/zephyr/Kconfig and chip-module/Kconfig.
+# EFR32 (and other non-SiWx): MCUboot slot-based DFU.
+config CHIP_OTA_BACKEND_MCUBOOT
+
 	imply BOOTLOADER_MCUBOOT
 	imply IMG_MANAGER
 	imply STREAM_FLASH
@@ -36,7 +41,8 @@ config CHIP_OTA_REQUESTOR
 config CHIP_OTA_IMAGE_BUILD
 	bool
 	default y if CHIP_OTA_REQUESTOR
-	depends on SIGN_IMAGES
+	# EFR32 OTA images wrap the MCUboot-signed app; SiWx917 wraps zephyr.rps.
+	depends on SIGN_IMAGES || SOC_SERIES_SIWG917
 
 #Sign the application with the MCUboot ECDSA - P256 development key.Only relevant
 #for MCUboot / OTA builds; replace with a private key for production.
