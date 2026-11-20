@@ -48,15 +48,18 @@ def sendSlackNotification(String messageType, String status, String summary = ""
 *Timestamp:* ${currentTime} UTC
 
 📋 *Details:*"""
+
+    if (status == "PASS" && env.MATTER_PACKAGE_VERSION?.trim()) {
+        message += "\n• *Package Version:* `${env.MATTER_PACKAGE_VERSION}`"
+    }
     
     if (reportedCommitSha) {
         message += "\n• *Commit SHA:* `${reportedCommitSha}`"
     }
-    if (runNumber) {
+    if (runNumber && workflowId) {
+        message += "\n• *GitHub Workflow Run:* <https://github.com/SiliconLabsSoftware/matter_extension/actions/runs/${workflowId}|#${runNumber}>"
+    } else if (runNumber) {
         message += "\n• *GitHub Workflow Run:* #${runNumber}"
-    }
-    if (workflowId) {
-        message += "\n• *Workflow ID:* ${workflowId}"
     }
     
     if (summary && summary.trim()) {
@@ -120,10 +123,10 @@ pipeline
                                 build_description += "\nGitHub Workflow Run Number: ${run_number}"
                                 buildDescription(build_description)
 
-                                try{
-                                    pipelineFunctions.upload_zephyr_artifacts(workflow_id)
-                                } catch (e) {
-                                    unstable("Zephyr artifact upload to UBAI failed: ${e.message}")
+                                def zephyr_revisions = pipelineFunctions.upload_zephyr_artifacts(workflow_id)
+                                if (zephyr_revisions) {
+                                    build_description += "\nZephyr-Silabs Commit SHA: ${zephyr_revisions.join(', ')}"
+                                    buildDescription(build_description)
                                 }
                             }
                         }

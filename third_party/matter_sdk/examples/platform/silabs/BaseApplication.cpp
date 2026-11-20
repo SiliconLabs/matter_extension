@@ -95,6 +95,14 @@
 #include "MatterAwsControl.h"
 #endif // SL_MATTER_ENABLE_AWS
 
+#if defined(SL_MATTER_ENABLE_MQTT_SERVICE) && SL_MATTER_ENABLE_MQTT_SERVICE
+#include "MatterMqttClient.h"
+#endif // SL_MATTER_ENABLE_MQTT_SERVICE
+
+#if defined(SL_MATTER_ENABLE_MQTT_BRIDGE) && SL_MATTER_ENABLE_MQTT_BRIDGE
+#include <MatterMqttBridge.h>
+#endif // SL_MATTER_ENABLE_MQTT_BRIDGE
+
 #ifdef PERFORMANCE_TEST_ENABLED
 #include <performance_test_commands.h>
 #endif // PERFORMANCE_TEST_ENABLED
@@ -1164,6 +1172,25 @@ void BaseApplication::OnPlatformEvent(const ChipDeviceEvent * event, intptr_t)
     }
     break;
 
+    case DeviceEventType::kWiFiConnectivityChange: {
+#if defined(SL_MATTER_ENABLE_MQTT_SERVICE) && SL_MATTER_ENABLE_MQTT_SERVICE
+        if (event->WiFiConnectivityChange.Result == kConnectivity_Established)
+        {
+            if (BaseApplication::sIsProvisioned)
+            {
+                ChipLogProgress(AppServer, "Matter MQTT: Wi-Fi connected, initializing client");
+                LogErrorOnFailure(MatterMqttClient::Init());
+            }
+        }
+        else if (event->WiFiConnectivityChange.Result == kConnectivity_Lost)
+        {
+            ChipLogProgress(AppServer, "Matter MQTT: Wi-Fi lost, disconnecting client");
+            LogErrorOnFailure(MatterMqttClient::Disconnect());
+        }
+#endif // SL_MATTER_ENABLE_MQTT_SERVICE
+    }
+    break;
+
     case DeviceEventType::kThreadConnectivityChange:
     case DeviceEventType::kInternetConnectivityChange: {
 #ifdef SL_MATTER_ENABLE_AWS
@@ -1232,6 +1259,11 @@ void BaseApplication::OnPlatformEvent(const ChipDeviceEvent * event, intptr_t)
         RETURN_SAFELY_IGNORED DeviceLayer::SystemLayer().StartTimer(
             kZbLeaveAnnouceDelay, [](System::Layer *, void *) { Zigbee::ZLLNotFactoryNew(); }, nullptr);
 #endif // SL_CATALOG_ZIGBEE_STACK_COMMON_PRESENT
+
+#if defined(SL_MATTER_ENABLE_MQTT_SERVICE) && SL_MATTER_ENABLE_MQTT_SERVICE
+        ChipLogProgress(AppServer, "Matter MQTT: Commissioning complete, initializing client");
+        LogErrorOnFailure(MatterMqttClient::Init());
+#endif // SL_MATTER_ENABLE_MQTT_SERVICE
     }
     break;
     default:
@@ -1287,5 +1319,9 @@ void MatterPostAttributeChangeCallback(const chip::app::ConcreteAttributePath & 
     AttributeId attributeId = attributePath.mAttributeId;
     MultiProtocolDataModel::WriteMatterAttributeValueToZigbee(endpointId, clusterId, attributeId, value, type);
 #endif // SL_CATALOG_ZIGBEE_ZCL_FRAMEWORK_CORE_PRESENT
+
+#if defined(SL_MATTER_ENABLE_MQTT_BRIDGE) && SL_MATTER_ENABLE_MQTT_BRIDGE
+    MatterMqttBridge::NotifyReportableAttributeChange(attributePath);
+#endif // SL_MATTER_ENABLE_MQTT_BRIDGE
 }
 #endif // defined(CHIP_SILABS_APP_USE_CUSTOMER_APP_TASK) && !defined(CHIP_SILABS_APP_NO_DM_IMPLEMENTATION)
