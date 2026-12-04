@@ -313,27 +313,29 @@ void OTAImageProcessorImpl::HandleProcessBlock(intptr_t context)
             {
                 // Send RPS header which is received as first chunk
                 status = sl_si91x_fwup_start(writeBuffer);
-                status = sl_si91x_fwup_load(writeBuffer, kAlignmentBytes);
-                flag   = RPS_DATA;
-            }
-            else if (flag == RPS_DATA)
-            {
-                // Send RPS content
-                status = sl_si91x_fwup_load(writeBuffer, kAlignmentBytes);
                 if (status != SL_STATUS_OK)
                 {
-                    // If the last chunk of last block-writeBufOffset length is exactly kAlignmentBytes(64) bytes then mReset value
-                    // should be set to true in HandleProcessBlock
-                    if (status == SL_STATUS_SI91X_FW_UPDATE_DONE)
-                    {
-                        mReset = true;
-                    }
-                    else
-                    {
-                        ChipLogError(SoftwareUpdate, "ERROR: In HandleProcessBlock sl_si91x_fwup_load() error 0x%" PRIx32, status);
-                        imageProcessor->mDownloader->EndDownload(CHIP_ERROR_WRITE_FAILED);
-                        return;
-                    }
+                    ChipLogError(SoftwareUpdate, "sl_si91x_fwup_start() error 0x%lx", static_cast<unsigned long>(status));
+                    imageProcessor->mDownloader->EndDownload(CHIP_ERROR_WRITE_FAILED);
+                    return;
+                }
+                flag = RPS_DATA;
+            }
+            // Send RPS content
+            status = sl_si91x_fwup_load(writeBuffer, kAlignmentBytes);
+            if (status != SL_STATUS_OK)
+            {
+                // If the last chunk of last block-writeBufOffset length is exactly kAlignmentBytes(64) bytes then mReset value
+                // should be set to true in HandleProcessBlock
+                if (status == SL_STATUS_SI91X_FW_UPDATE_DONE)
+                {
+                    mReset = true;
+                }
+                else
+                {
+                    ChipLogError(SoftwareUpdate, "ERROR: In HandleProcessBlock sl_si91x_fwup_load() error 0x%" PRIx32, status);
+                    imageProcessor->mDownloader->EndDownload(CHIP_ERROR_WRITE_FAILED);
+                    return;
                 }
             }
             //     ChipLogProgress(SoftwareUpdate, "HandleProcessBlock status: 0x%lX", status);

@@ -162,6 +162,7 @@ components:
   - matter_gatt_static
   - matter_general_commissioning
   - matter_general_diagnostics
+  - matter_generator_firmware_sdk_files
   - matter_group_key_mgmt
   - matter_groupcast
   - matter_groups
@@ -204,6 +205,7 @@ components:
   - matter_mmic
   - matter_mode_base
   - matter_mode_select
+  - matter_mqtt_bridge
   - matter_multi_image_custom_processor
   - matter_multi_image_ota
   - matter_multi_image_ota_encryption
@@ -352,7 +354,6 @@ extra_files:
   - board_compatibility_matrix.html
   - docs/CHERRY_PICKING_CSA_COMMITS.md
   - docs/CONTRIBUTING.md
-  - docs/MATTER_MQTT_HTTPS_EXAMPLE.md
   - docs/images/add-extension-settings.png
   - docs/images/add-matter-extension.png
   - docs/images/add-wifi-extension.png
@@ -373,6 +374,7 @@ extra_files:
   - jenkins_integration/artifacts/artifact_processor.py
   - jenkins_integration/artifacts/artifactory_client.py
   - jenkins_integration/artifacts/download_coverage_artifact.py
+  - jenkins_integration/artifacts/publish_skill_pack.py
   - jenkins_integration/artifacts/ubai_client.py
   - jenkins_integration/artifacts/upload_artifacts.py
   - jenkins_integration/artifacts/upload_zephyr_artifacts.py
@@ -385,19 +387,23 @@ extra_files:
   - matter.slce
   - matter.slsdk
   - matter_app.slsdk
+  - matter_app_internal.slsdk
   - matter_demos.xml
   - matter_docs.xml
+  - matter_internal.slsdk
   - matter_templates.xml
   - packages/.prerelease
   - packages/DEVELOPER_README.md
-  - packages/_shared/base_recipe.py
+  - packages/_shared/recipe_support.py
   - packages/_shared/release_stream_channel
   - packages/build_app.sh
   - packages/matter/conanfile.py
   - packages/matter/matter.slce.extra
-  - packages/matter/pkg.slt
   - packages/matter_app/conanfile.py
-  - packages/matter_app/pkg.slt
+  - packages/matter_app_internal/conanfile.py
+  - packages/matter_internal/conanfile.py
+  - packages/packages.yaml
+  - packages/pkgctl.py
   - packages/remotes.json
   - provision.mattpconf
   - provision/support/JLinkDevices.xml
@@ -407,12 +413,14 @@ extra_files:
   - renode_integration/guest/rootfs-overlay/etc/init.d/S99matter-services
   - renode_integration/guest/rootfs-overlay/usr/bin/chip-tool
   - renode_integration/guest/rootfs-overlay/usr/bin/matter-thread-init
+  - renode_integration/harness/demo_config.py
+  - renode_integration/harness/demo_flows.yaml
+  - renode_integration/harness/demo_runner.py
+  - renode_integration/harness/demo_test.py
   - renode_integration/harness/generate_checkpoint.py
   - renode_integration/harness/matter_sim.py
   - renode_integration/harness/requirements.txt
   - renode_integration/harness/smoke_test_checkpoint.py
-  - renode_integration/resc/matter-sim-full.resc
-  - renode_integration/resc/matter-sim.resc
   - renode_integration/scripts/assemble_bundle.py
   - renode_integration/scripts/build_rcps.py
   - renode_integration/scripts/build_renode.py
@@ -693,6 +701,7 @@ extra_files:
   - slc/component/matter-platform/display/matter_lcd.slcc
   - slc/component/matter-platform/display/matter_lcd_917SOC.slcc
   - slc/component/matter-platform/display/matter_qr_code.slcc
+  - slc/component/matter-platform/generator-firmware/matter_generator_firmware_sdk_files.slcc
   - slc/component/matter-platform/logging/matter_log_rtt.slcc
   - slc/component/matter-platform/logging/matter_log_uart.slcc
   - slc/component/matter-platform/logging/stack_monitoring.slcc
@@ -752,6 +761,7 @@ extra_files:
   - slc/component/matter-wifi/matter_lwip_modified.slcc
   - slc/component/matter-wifi/matter_lwip_support.slcc
   - slc/component/matter-wifi/matter_minimal_mdns.slcc
+  - slc/component/matter-wifi/matter_mqtt_bridge.slcc
   - slc/component/matter-wifi/matter_neutral_less_switch_wifi.slcc
   - slc/component/matter-wifi/matter_service_http_offload.slcc
   - slc/component/matter-wifi/matter_service_mqtt.slcc
@@ -763,6 +773,7 @@ extra_files:
   - slc/component/matter-wifi/mbedtls_x509_use_aws.slcc
   - slc/component/matter.slcc
   - slc/config/app/icd/server/ICDServerBuildConfig.h
+  - slc/config/scripts/upgrade_components_to_2.10.0.lua
   - slc/config/scripts/upgrade_components_to_2.6.0.lua
   - slc/config/scripts/upgrade_config_to_2.5.1.lua
   - slc/config/scripts/upgrade_config_to_2.5.2.lua
@@ -778,7 +789,6 @@ extra_files:
   - slc/script/code_size_diff_check.py
   - slc/script/code_size_result.sh
   - slc/script/demos.xml.j2
-  - slc/script/dependency_versions.yaml
   - slc/script/em1-augmentation.py
   - slc/script/enable_copy_contents.py
   - slc/script/file_path_length_analyzer.py

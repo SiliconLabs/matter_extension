@@ -19,6 +19,7 @@
  ******************************************************************************/
 
 #include "silabs_utils.h"
+#include <lib/support/CHIPArgParser.hpp>
 #include <platform/CHIPDeviceLayer.h>
 
 #include "MatterAws.h"
@@ -200,9 +201,11 @@ void MatterAwsIncomingDataCb(void * arg, const char * topic, uint16_t topic_len,
     char * _cmd                     = strtok(const_cast<char *>(cmdString.c_str()), "/");
     char * value                    = strtok(NULL, "/");
     [[maybe_unused]] int32_t _value = 0;
-    if (value != NULL)
+    [[maybe_unused]] bool parsed    = false;
+    if (value != nullptr && value[0] != '\0')
     {
-        _value = std::stoi(value);
+        parsed = chip::ArgParser::ParseInt(value, _value);
+        VerifyOrDo(parsed, ChipLogError(AppServer, "[MATTER_AWS] invalid or out-of-range value: %s", value));
     }
     ChipLogDetail(AppServer, "[MATTER_AWS] _value: %ld", _value);
 
@@ -264,6 +267,7 @@ void MatterAwsIncomingDataCb(void * arg, const char * topic, uint16_t topic_len,
     cmdIndex = GetCommandStringIndex(WindowMqttControlCmd, COUNT_OF(WindowMqttControlCmd), _cmd);
     if (cmdIndex != kStringNotFound)
     {
+        VerifyOrReturn(parsed);
         chip::DeviceLayer::PlatformMgr().LockChipStack();
         WindowMqttControlCmd[cmdIndex].action.setPosition(kEndpointId,
                                                           (chip::app::Clusters::WindowCovering::NPercent100ths) _value);
@@ -276,6 +280,7 @@ void MatterAwsIncomingDataCb(void * arg, const char * topic, uint16_t topic_len,
     cmdIndex = GetCommandStringIndex(thermostatMqttControlCmd, COUNT_OF(thermostatMqttControlCmd), _cmd);
     if (cmdIndex != kStringNotFound)
     {
+        VerifyOrReturn(parsed);
         chip::DeviceLayer::PlatformMgr().LockChipStack();
         thermostatMqttControlCmd[cmdIndex].action.setAttribute(kEndpointId, _value);
         chip::DeviceLayer::PlatformMgr().UnlockChipStack();

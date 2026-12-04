@@ -247,14 +247,10 @@ void OTAImageProcessorImpl::HandleProcessBlock(intptr_t context)
                     imageProcessor->mDownloader->EndDownload(CHIP_ERROR_WRITE_FAILED);
                     return;
                 }
-                status       = sl_si91x_fwup_load(writeBuffer, kAlignmentBytes);
                 mFwChunkType = kRpsData;
             }
-            else
-            {
-                status = sl_si91x_fwup_load(writeBuffer, kAlignmentBytes);
-            }
-
+            // Send RPS content
+            status = sl_si91x_fwup_load(writeBuffer, kAlignmentBytes);
             if (status != SL_STATUS_OK)
             {
                 if (status == SL_STATUS_SI91X_FW_UPDATE_DONE)

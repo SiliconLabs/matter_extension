@@ -41,6 +41,7 @@ static const sl_wifi_device_configuration_t _wifi_config = {
                           SL_SI91X_TCP_IP_FEAT_EXTENSION_VALID | SL_SI91X_TCP_IP_FEAT_OTAF | SL_SI91X_TCP_IP_FEAT_DNS_CLIENT),
                      .custom_feature_bit_map     = SL_SI91X_CUSTOM_FEAT_EXTENTION_VALID,
                      .ext_custom_feature_bit_map = (SL_SI91X_EXT_FEAT_XTAL_CLK | SL_SI91X_EXT_FEAT_UART_SEL_FOR_DEBUG_PRINTS |
+                                                    SL_SI91X_EXT_FEAT_FRONT_END_SWITCH_PINS_ULP_GPIO_4_5_0 |
 #ifndef SLI_SI91X_MCU_INTERFACE
                                                     SL_SI91X_RAM_LEVEL_NWP_ALL_MCU_ZERO
 #else

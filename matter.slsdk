@@ -4,8 +4,8 @@ prop.file.zcl.matterTemplateJsonFile=src/app/zap-templates/app-templates.json
 prop.file.zcl.matterZclJsonFile=src/app/zap-templates/zcl/zcl.json
 
 
-prop.file.adapterPacks=provision
+prop.file.adapterPacks=third_party/matter_support/provision
 prop.file.templatesFile=matter_templates.xml
 prop.file.docsFile=matter_docs.xml
 prop.file.demosFile=matter_demos.xml
-prop.subLabel=Silicon\\ Labs\\ Matter\\ 2.10.0-1.6.1-FC2
+prop.subLabel=Silicon\\ Labs\\ Matter\\ 2.10.0-1.6.1-cf1

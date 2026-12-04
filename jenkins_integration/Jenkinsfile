@@ -216,39 +216,44 @@ pipeline
                                 'lighting-app','wifi','BRD4338A','917_soc', branch_name, env.BUILD_NUMBER)
                         }
                     }
-//                     Temp comment out due to SQA setup issues
-//                     parallelNodes['SiMG301 Lighting-App'] = {
-//                         pipelineFunctions.actionWithRetry {
-//                             failed_tests_4407a = pipelineFunctions.execute_sanity_tests(
-//                                 'gsdkMontrealNode','utf-matter-thread-4407a-ci',
-//                                 '4878', 'lighting-app','thread','BRD4407A',"",
-//                                 branch_name, env.BUILD_NUMBER)
-//                         }
-//                     }
+                    parallelNodes['SiMG301 Zigbee-Light-Conc-App'] = {
+                        pipelineFunctions.actionWithRetry {
+                            failed_tests_4407a = pipelineFunctions.execute_sanity_tests(
+                                'gsdkMontrealNode','utf-matter-thread-4407a-ci',
+                                '4878', 'zigbee-light-conc','thread','BRD4407A',"",
+                                branch_name, env.BUILD_NUMBER)
+                        }
+                    }
 
                     parallelNodes.failFast = false
                     parallel parallelNodes
 
-                    def totalFailedTests = 0
+                    def blockingFailedTests = 0
+                    def nonBlockingFailedTests = 0
                     def failedTestsSummary = []
 
                     if (failed_tests_mg24 && failed_tests_mg24.failedCount > 0) {
-                        totalFailedTests += failed_tests_mg24.failedCount
+                        blockingFailedTests += failed_tests_mg24.failedCount
                         failedTestsSummary << "MG24: ${failed_tests_mg24.failedCount} failed tests - ${failed_tests_mg24.failedTests.join(', ')}"
                     }
 
                     if (failed_tests_917 && failed_tests_917.failedCount > 0) {
-                        totalFailedTests += failed_tests_917.failedCount
+                        blockingFailedTests += failed_tests_917.failedCount
                         failedTestsSummary << "917: ${failed_tests_917.failedCount} failed tests - ${failed_tests_917.failedTests.join(', ')}"
                     }
 
-//                     Temp comment out due to SQA setup issues
-//                     if (failed_tests_4407a && failed_tests_4407a.failedCount > 0) {
-//                         totalFailedTests += failed_tests_4407a.failedCount
-//                         failedTestsSummary << "SiMG301: ${failed_tests_4407a.failedCount} failed tests - ${failed_tests_4407a.failedTests.join(', ')}"
-//                     }
+                    if (failed_tests_4407a && failed_tests_4407a.failedCount > 0) {
+                        def siMg301Summary = "SiMG301: ${failed_tests_4407a.failedCount} failed tests - ${failed_tests_4407a.failedTests.join(', ')}"
+                        if (env.BRANCH_NAME.startsWith("main") || env.BRANCH_NAME.startsWith("release_")) {
+                            nonBlockingFailedTests += failed_tests_4407a.failedCount
+                            failedTestsSummary << "SiMG301 (warning only): ${failed_tests_4407a.failedCount} failed tests - ${failed_tests_4407a.failedTests.join(', ')}"
+                        } else {
+                            blockingFailedTests += failed_tests_4407a.failedCount
+                            failedTestsSummary << siMg301Summary
+                        }
+                    }
 
-                    def sqa_tests_result = totalFailedTests > 0 ? "FAIL" : "PASS"
+                    def sqa_tests_result = blockingFailedTests > 0 ? "FAIL" : "PASS"
                     def sqa_tests_summary = failedTestsSummary.isEmpty() ? "All tests passed successfully." : failedTestsSummary.join('\n')
 
                     echo "SQA Tests Result: ${sqa_tests_result}"
@@ -259,9 +264,12 @@ pipeline
                         pipelineFunctions.send_test_results_to_github(commit_sha, sqa_tests_result, sqa_tests_summary)
                     }
                     if (env.BRANCH_NAME.startsWith("main") || env.BRANCH_NAME.startsWith("release_")) {
-                        if (sqa_tests_result == "FAIL") {
+                        if (blockingFailedTests > 0) {
                             sendSlackNotification("SQA Tests Failed", "FAIL", combineSlackSummary(commit_change_summary, sqa_tests_summary), "", commit_sha, run_number, workflow_id)
                             error("[FAIL] Sanity Tests failed. See summary:\n${sqa_tests_summary}")
+                        } else if (nonBlockingFailedTests > 0) {
+                            unstable("[WARN] SiMG301 Zigbee-Light-Conc-App Sanity tests failed (non-blocking). See summary:\n${sqa_tests_summary}")
+                            sendSlackNotification("SQA Tests Passed", "PASS", combineSlackSummary(commit_change_summary, sqa_tests_summary), "", commit_sha, run_number, workflow_id)
                         } else {
                             sendSlackNotification("SQA Tests Passed", "PASS", combineSlackSummary(commit_change_summary, "All tests passed successfully."), "", commit_sha, run_number, workflow_id)
                             echo "All tests passed successfully."
@@ -293,22 +301,29 @@ pipeline
                         pipelineFunctions.writePrereleaseLabel()
 
                         def refs = []
-                        [
-                            [name: 'matter',     recipe: "${env.WORKSPACE}/packages/matter/conanfile.py"],
-                            [name: 'matter_app', recipe: "${env.WORKSPACE}/packages/matter_app/conanfile.py"],
-                        ].each { pkg ->
+                        def recipeLines = sh(
+                            script: "python3 \"${env.WORKSPACE}/packages/pkgctl.py\" recipes",
+                            returnStdout: true
+                        ).trim().split('\n')
+                        recipeLines.each { line ->
+                            def parts = line.split('\t')
+                            if (parts.length < 2) {
+                                return
+                            }
+                            def pkgName = parts[0]
+                            def pkgRecipe = "${env.WORKSPACE}/${parts[1]}"
                             pipelineFunctions.runActionConanCreatePublish(
-                                pkg.name, pkg.recipe, remoteName, remoteUrl, actionDir
+                                pkgName, pkgRecipe, remoteName, remoteUrl, actionDir
                             )
                             def pkgInfo = pipelineFunctions.readConanPackageOutputJson()
                             def fullRef = pkgInfo.full_package_ref
                             if (!fullRef) {
-                                error("full_package_ref missing from conan_package_output.json for ${pkg.name}")
+                                error("full_package_ref missing from conan_package_output.json for ${pkgName}")
                             }
                             refs << fullRef
-                            echo "Captured full_package_ref for ${pkg.name}: ${fullRef}"
+                            echo "Captured full_package_ref for ${pkgName}: ${fullRef}"
 
-                            // Share prerelease number with matter_app so versions match
+                            // First package (matter) publishes the prerelease number the rest reuse.
                             if (!env.SL_PRERELEASE_NUMBER?.trim() && pkgInfo.prerelease_number) {
                                 env.SL_PRERELEASE_NUMBER = pkgInfo.prerelease_number.toString()
                                 echo "SL_PRERELEASE_NUMBER=${env.SL_PRERELEASE_NUMBER}"
@@ -358,14 +373,14 @@ pipeline
                 }
             }
         }
-        stage('Trigger SQA Zephyr Pipelines')
+        stage('Trigger SQA Pipelines')
         {
             when {
                 expression { env.BRANCH_NAME.startsWith("release_") }
             }
             steps {
                 script {
-                    pipelineFunctions.trigger_sqa_zephyr_pipelines()
+                    pipelineFunctions.trigger_sqa_pipelines()
                 }
             }
         }

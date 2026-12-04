@@ -182,6 +182,17 @@ si917y:
           default: "si917y_core.rps"
           zephyr: "zephyr_siwx917_core.rps"
 
+# l implies 4mb part.
+si917l:
+    alias: [siwg917l]
+    override: true
+    ram_addr: 0x400
+    flash_addr: 0x8172000
+    stack_size: 0x4FC00
+    firmware:
+        - version: "2.10"
+          default: "si917l_core.rps"
+
 si917:
     zephyr:
         flash_addr: 0x003f4000

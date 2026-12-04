@@ -13,6 +13,7 @@ import shutil
 import sys
 import zipfile
 import re
+from urllib.parse import urlencode
 
 # Add the workspace root to Python path to enable importing internal modules
 workspace_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -193,6 +194,15 @@ def _download_and_extract_artifacts(workflow_id, sqa=False):
     }
 
 
+def _find_workflow_artifact(workflow_id, name):
+    """Find a workflow artifact by exact name using GitHub's server-side filter."""
+    query = urlencode({'name': name})
+    url = f"{config.actions_runs_base_url}/{workflow_id}/artifacts?{query}"
+    response = _make_github_api_request(url)
+    artifacts = response.json().get('artifacts') or []
+    return next((artifact for artifact in artifacts if artifact['name'] == name), None)
+
+
 def _get_artifact_info(workflow_id, sqa):
     """
     Get artifact information from GitHub Actions API.
@@ -206,23 +216,17 @@ def _get_artifact_info(workflow_id, sqa):
     Raises:
         RuntimeError: If API request fails or no artifacts found
     """
-    workflow_artifact_url = f"{config.actions_runs_base_url}/{workflow_id}/artifacts"
-    print(f"Fetching artifacts from URL: {workflow_artifact_url}")
-    response = _make_github_api_request(workflow_artifact_url)
-    artifacts_data = response.json()
-    artifacts = artifacts_data.get('artifacts') or []
-    if not artifacts:
-        raise RuntimeError(f"No artifacts found for workflow {workflow_id}")
     if sqa:
-        artifact = next((a for a in artifacts if a['name'] == 'sqa-artifacts'), None)
+        artifact = _find_workflow_artifact(workflow_id, 'sqa-artifacts')
         if not artifact:
-            raise RuntimeError(f"No SQA artifact (sqa-artifacts) found for workflow {workflow_id}. Available: {[a['name'] for a in artifacts]}")
+            raise RuntimeError(f"No SQA artifact (sqa-artifacts) found for workflow {workflow_id}.")
     else:
-        artifact = next((a for a in artifacts if a['name'] in ('dev-artifacts-standard', 'dev-artifacts-full')), None)
+        artifact = _find_workflow_artifact(workflow_id, 'dev-artifacts-standard')
+        if not artifact:
+            artifact = _find_workflow_artifact(workflow_id, 'dev-artifacts-full')
         if not artifact:
             raise RuntimeError(
-                f"No merged dev artifact (dev-artifacts-standard or dev-artifacts-full) found for workflow {workflow_id}. "
-                f"Available: {[a['name'] for a in artifacts]}"
+                f"No merged dev artifact (dev-artifacts-standard or dev-artifacts-full) found for workflow {workflow_id}."
             )
     return {
         'download_url': artifact['archive_download_url'],
@@ -419,10 +423,7 @@ def _upload_generator_firmware(workflow_id, branch_name, build_number):
     Raises:
         RuntimeError: If the artifact is missing, or download or upload fails
     """
-    workflow_artifact_url = f"{config.actions_runs_base_url}/{workflow_id}/artifacts"
-    response = _make_github_api_request(workflow_artifact_url)
-    artifacts = response.json().get('artifacts') or []
-    artifact = next((a for a in artifacts if a['name'] == config.generator_firmware_artifact_name), None)
+    artifact = _find_workflow_artifact(workflow_id, config.generator_firmware_artifact_name)
     if not artifact:
         raise RuntimeError(
             f"No {config.generator_firmware_artifact_name} artifact found for workflow {workflow_id}. "
@@ -545,12 +546,14 @@ def _upload_wifi_firmware_files(board_path, board_folder, branch_name, build_num
         build_number (int): Build number for upload
         package_version (str): Matter package version used as UBAI target
     """
-    ubai_app_name = f"WiFi-Firmware-{board_folder}"
     for dirpath, _, filenames in os.walk(board_path):
         for fw_file in filenames:
             if fw_file.endswith('.rps'):
                 fw_file_path = os.path.join(dirpath, fw_file)
-                print(f"Uploading WiFi firmware: {fw_file_path}")
+                suffix = '-lite' if os.path.basename(dirpath) == 'lite' else ''
+                ubai_app_name = f"WiFi-Firmware-{board_folder}{suffix}"
+
+                print(f"Uploading WiFi firmware: {fw_file_path} as {ubai_app_name}")
                 upload_to_ubai(fw_file_path, ubai_app_name, board_folder, branch_name, build_number)
                 # Upload to UBAI with package version
                 upload_to_ubai(fw_file_path, ubai_app_name, package_version, branch_name, build_number)

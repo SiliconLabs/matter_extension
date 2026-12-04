@@ -85,6 +85,9 @@ void SLApplyWiFiDeviceConfiguration(sl_wifi_device_configuration_t * configurati
 #if defined(SL_MATTER_ENABLE_HTTP_SERVICE) && SL_MATTER_ENABLE_HTTP_SERVICE
     // Enable HTTP client support for dual stack
     configuration->boot_config.tcp_ip_feature_bit_map |= SL_SI91X_TCP_IP_FEAT_HTTP_CLIENT;
+    // Clear the lower power feature bit map to keep the code execution in flash. However, it increases power usage by ~25%
+    // NOTE: Only disable for HTTP service to conserve RAM for HTTP client SSL handshake
+    configuration->boot_config.ext_custom_feature_bit_map &= ~SL_SI91X_EXT_FEAT_LOW_POWER_MODE;
 #endif // SL_MATTER_ENABLE_HTTP_SERVICE
 #endif // SL_MATTER_ENABLE_DUAL_STACK
 

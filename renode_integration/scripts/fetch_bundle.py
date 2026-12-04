@@ -3,11 +3,12 @@
 @file fetch_bundle.py
 @brief Pull the published common bundle and this host's runtime from GHCR.
 
-Uses ORAS to download versioned artifacts tagged in sim-manifest.json into 
-renode_integration/out/bundle. Skips runtime fetch if no artifact exists for 
-the host.
+Uses ORAS to download versioned artifacts tagged in sim-manifest.json into
+renode_integration/out/bundle. With -p N, each bundle's -pr-N tag is preferred
+over the base tag. Skips runtime fetch if no artifact exists for the host.
 """
 
+import argparse
 import os
 import shutil
 import subprocess
@@ -45,27 +46,63 @@ def pull_bundle(oras, package, tag, bundle, kind):
         extract_bundle(archive_path, bundle)
 
 
+def pull_first(oras, package, tags, bundle, kind):
+    """Pull the first tag that exists on GHCR, returns it or None."""
+    for tag in tags:
+        exists = subprocess.run(
+            [oras, "manifest", "fetch", f"{package}:{tag}"],
+            capture_output=True,
+        )
+        if exists.returncode == 0:
+            if tag != tags[0]:
+                print(f"warning: no {tags[0]}, using {tag}")
+            print(f"Fetching {package}:{tag} -> {bundle}")
+            pull_bundle(oras, package, tag, bundle, kind)
+            return tag
+    return None
+
+
 def main():
+    parser = argparse.ArgumentParser(
+        description="pull required common, runtime, and provisioning bundle"
+    )
+    parser.add_argument(
+        "-p", "--pr",
+        type=str,
+        default=None,
+        help="prefer bundles built for this PR number, falling back to the published ones.",
+    )
+    parser.add_argument(
+        "--require-provision",
+        action="store_true",
+        help="fail if the provisioning artifact is missing.",
+    )
+    args = parser.parse_args()
+
     oras = common.require_cmd("oras")
     host = common.detect_host()
     package = common.manifest_lookup("ghcr.package")
     bundle = common.bundle_dir()
     os.makedirs(bundle, exist_ok=True)
 
-    common_tag = common.artifact_tag("common")
-    print(f"Fetching {package}:{common_tag} -> {bundle}")
-    pull_bundle(oras, package, common_tag, bundle, "common")
+    common_tags = common.fetch_tags("common", pr_num=args.pr)
+    common_tag = pull_first(oras, package, common_tags, bundle, "common")
+    if common_tag is None:
+        common.die(f"no common artifact found, tried: {', '.join(common_tags)}")
 
-    runtime_tag = common.artifact_tag("runtime", host)
-    fetched = subprocess.run(
-        [oras, "manifest", "fetch", f"{package}:{runtime_tag}"],
-        capture_output=True,
-    )
-    if fetched.returncode == 0:
-        print(f"Fetching {package}:{runtime_tag} -> {bundle}")
-        pull_bundle(oras, package, runtime_tag, bundle, "runtime")
-    else:
+    runtime_tags = common.fetch_tags("runtime", host, pr_num=args.pr)
+    runtime_tag = pull_first(oras, package, runtime_tags, bundle, "runtime")
+    if runtime_tag is None:
         print(f"warning: no runtime artifact for {host}, build Renode and run harness/generate_checkpoint.py")
+    elif common_tag != common_tags[-1] and runtime_tag == runtime_tags[-1]:
+        print(f"warning: {runtime_tag} checkpoint was not built against {common_tag}")
+
+    provision_tags = common.fetch_tags("provision", pr_num=args.pr)
+    if pull_first(oras, package, provision_tags, bundle, "provision") is None:
+        message = f"no provisioning artifact found, tried: {', '.join(provision_tags)}"
+        if args.require_provision:
+            common.die(message)
+        print(f"warning: {message}")
 
     print(f"Bundle fetched to {bundle}")
 
