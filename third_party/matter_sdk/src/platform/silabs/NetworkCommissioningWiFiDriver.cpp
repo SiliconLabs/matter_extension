@@ -191,12 +191,12 @@ void SlWiFiDriver::UpdateNetworkingStatus()
 
     Status commissioningError = isStationConnected ? Status::kSuccess : WifiInterface::GetInstance().GetLastDisconnectionReason();
     ByteSpan networkId        = ByteSpan((const unsigned char *) mStagingNetwork.ssid, mStagingNetwork.ssidLen);
-    int32_t connectStatus     = (isStationConnected ? SL_STATUS_OK : SL_STATUS_FAIL);
 
     ChipLogDetail(NetworkProvisioning, "UpdateNetworkingStatus: commissioningError: 0x%02X",
                   static_cast<uint8_t>(commissioningError));
 
-    mpStatusChangeCallback->OnNetworkingStatusChange(commissioningError, MakeOptional(networkId), MakeOptional(connectStatus));
+    mpStatusChangeCallback->OnNetworkingStatusChange(commissioningError, MakeOptional(networkId),
+                                                isStationConnected ? NullOptional : MakeOptional(static_cast<int32_t>(SL_STATUS_FAIL)));
 }
 
 void SlWiFiDriver::OnConnectWiFiNetwork()

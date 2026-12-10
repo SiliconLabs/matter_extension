@@ -34,6 +34,9 @@ namespace Parameters {
 
 enum ID : uint16_t
 {
+    // Custom (vendor/user): 0x0001..0x00FF
+    kMinCustomId = 0x0001,
+    kMaxCustomId = 0x00FF,
     // Internal,
     kFlashAddress  = 0x0101,
     kFlashSize     = 0x0102,

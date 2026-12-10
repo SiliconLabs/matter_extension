@@ -172,30 +172,32 @@ CHIP_ERROR ZephyrWifiDriver::RevertConfiguration()
 {
     LoadFromStorage();
 
+    // Drop any in-flight ConnectNetwork callback; commissioning is being rolled back.
+    mpConnectCallback = nullptr;
+
+    if (!mStagingNetwork.IsConfigured())
+    {
+        // No committed credentials: stop join retries for the staging network.
+        WiFiManager::Instance().ClearConnectionTarget();
+        return CHIP_NO_ERROR;
+    }
+
     if (WiFiManager::StationStatus::CONNECTING <= WiFiManager::Instance().GetStationStatus())
     {
         WiFiManager::WiFiInfo wifiInfo;
         ReturnErrorOnFailure(WiFiManager::Instance().GetWiFiInfo(wifiInfo));
-        if (mStagingNetwork.GetSsidSpan().data_equal(ByteSpan(wifiInfo.mSsid, wifiInfo.mSsidLen)))
-        {
-            // we are already connected to this network, so return prematurely
-            return CHIP_NO_ERROR;
-        }
+        // Already on the committed network — nothing to revert.
+        VerifyOrReturnError(!mStagingNetwork.GetSsidSpan().data_equal(ByteSpan(wifiInfo.mSsid, wifiInfo.mSsidLen)),
+                            CHIP_NO_ERROR);
 
         TEMPORARY_RETURN_IGNORED WiFiManager::Instance().Disconnect();
     }
 
-    if (mStagingNetwork.IsConfigured())
-    {
-        WiFiManager::ConnectionHandling handling{ [](const wifi_conn_status & connStatus) {
-                                                     Instance().OnNetworkConnStatusChanged(connStatus);
-                                                 },
-                                                  System::Clock::Seconds32{ kWiFiConnectNetworkTimeoutSeconds } };
-        ReturnErrorOnFailure(
-            WiFiManager::Instance().Connect(mStagingNetwork.GetSsidSpan(), mStagingNetwork.GetPassSpan(), handling));
-    }
-
-    return CHIP_NO_ERROR;
+    WiFiManager::ConnectionHandling handling{ [](const wifi_conn_status & connStatus) {
+                                                 Instance().OnNetworkConnStatusChanged(connStatus);
+                                             },
+                                              System::Clock::Seconds32{ kWiFiConnectNetworkTimeoutSeconds } };
+    return WiFiManager::Instance().Connect(mStagingNetwork.GetSsidSpan(), mStagingNetwork.GetPassSpan(), handling);
 }
 
 Status ZephyrWifiDriver::AddOrUpdateNetwork(ByteSpan ssid, ByteSpan credentials, MutableCharSpan & outDebugText,

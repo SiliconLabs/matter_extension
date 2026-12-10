@@ -412,22 +412,30 @@ extra_files:
   - renode_integration/guest/dts/zynqmp-matter-linux.dts
   - renode_integration/guest/rootfs-overlay/etc/init.d/S99matter-services
   - renode_integration/guest/rootfs-overlay/usr/bin/chip-tool
+  - renode_integration/guest/rootfs-overlay/usr/bin/matter-provision-mount
   - renode_integration/guest/rootfs-overlay/usr/bin/matter-thread-init
-  - renode_integration/harness/demo_config.py
+  - renode_integration/guest/rootfs-overlay/usr/bin/openssl
+  - renode_integration/guest/rootfs-overlay/usr/bin/ot-ctl
+  - renode_integration/guest/rootfs-overlay/usr/bin/provision
   - renode_integration/harness/demo_flows.yaml
-  - renode_integration/harness/demo_runner.py
-  - renode_integration/harness/demo_test.py
   - renode_integration/harness/generate_checkpoint.py
   - renode_integration/harness/matter_sim.py
+  - renode_integration/harness/renode_config.py
+  - renode_integration/harness/renode_runner.py
+  - renode_integration/harness/renode_test.py
   - renode_integration/harness/requirements.txt
+  - renode_integration/harness/sanity_flows.yaml
   - renode_integration/harness/smoke_test_checkpoint.py
   - renode_integration/scripts/assemble_bundle.py
+  - renode_integration/scripts/build_provision_image.py
   - renode_integration/scripts/build_rcps.py
   - renode_integration/scripts/build_renode.py
   - renode_integration/scripts/build_rootfs_image.py
   - renode_integration/scripts/build_tools_image.py
   - renode_integration/scripts/common.py
+  - renode_integration/scripts/delete_bundle_versions.py
   - renode_integration/scripts/fetch_bundle.py
+  - renode_integration/scripts/make_provision_nvm3.py
   - renode_integration/scripts/publish_bundle.py
   - renode_integration/sim-manifest.json
   - requirements.txt

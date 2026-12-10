@@ -18,8 +18,12 @@
 
 #include "SoftwareFaultReports.h"
 #include "silabs_utils.h"
+#if !SL_MATTER_USE_CODE_DRIVEN_DATA_MODEL
+#include <app/util/config.h>
+#endif
 #ifdef MATTER_DM_PLUGIN_SOFTWARE_DIAGNOSTICS_SERVER
 #include <app/clusters/software-diagnostics-server/software-fault-listener.h>
+#include <app/util/attribute-storage.h>
 #endif // MATTER_DM_PLUGIN_SOFTWARE_DIAGNOSTICS_SERVER
 
 #include <cinttypes>

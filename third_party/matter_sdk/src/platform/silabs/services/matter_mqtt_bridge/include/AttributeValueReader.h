@@ -25,6 +25,8 @@
 
 #include <cstddef>
 
+namespace MatterMqttBridge {
+
 /**
  * Reads Matter attribute values as MQTT v1 decimal/bool/null strings (Matter platform thread).
  * Product code supplies a concrete implementation via MatterMqttBridgeConfig::reader.
@@ -37,3 +39,5 @@ public:
     /** Writes MQTT wire text into @p out (NUL-terminated). */
     virtual CHIP_ERROR ReadAsString(const chip::app::ConcreteAttributePath & path, char * out, size_t outLen) = 0;
 };
+
+} // namespace MatterMqttBridge

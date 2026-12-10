@@ -102,6 +102,8 @@ component:
     id: ulp_timers_instance
 
 configuration:
+  - name: CHIP_DEVICE_CONFIG_ENABLE_IPV4
+    value: "1"
   - name: SL_ULPUART_DMA_CONFIG_ENABLE
     value: "0"
   - name: SL_MBEDTLS_SSL_IN_CONTENT_LEN

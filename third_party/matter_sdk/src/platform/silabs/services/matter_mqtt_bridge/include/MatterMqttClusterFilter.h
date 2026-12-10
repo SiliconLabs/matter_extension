@@ -24,11 +24,13 @@
 #include <cstddef>
 #include <cstdint>
 
+namespace MatterMqttBridge {
+
 class DeviceMqttProfile;
 
 namespace MatterMqttTopic {
-    struct ParsedCommandTopic;
-}
+struct ParsedCommandTopic;
+} // namespace MatterMqttTopic
 
 /** Product-specific MQTT allow-lists for Matter attribute reports and commands. */
 
@@ -73,3 +75,5 @@ private:
  */
 bool ValidateParsedCommand(const DeviceMqttProfile & profile, const MatterMqttClusterFilterRegistry * registry,
                            const MatterMqttTopic::ParsedCommandTopic & parsed);
+
+} // namespace MatterMqttBridge

@@ -23,8 +23,6 @@
 #include <lib/support/logging/CHIPLogging.h>
 #include <platform/CHIPDeviceLayer.h>
 
-#include <app/util/attribute-storage.h>
-#include <app/util/endpoint-config-api.h>
 #include <lib/support/Span.h>
 #include <platform/silabs/services/mqtt_client.h>
 
@@ -79,8 +77,10 @@ chip::DeviceLayer::Silabs::MqttClient * sClient = nullptr;
 
 MatterMqttBridgeConfig sConfig;
 
-// Subscribe stores the topic pointer until the MQTT thread handles it, so each endpoint keeps its own buffer.
-char sCommandSubscriptionTopics[MAX_ENDPOINT_COUNT][MATTER_MQTT_MAX_TOPIC_LEN] = {};
+// One wildcard subscription covers all endpoints: a single topic buffer keeps RAM use low and only one
+// Paho message handler slot is used. Endpoint 0 is rejected by DeviceMqttProfile::IsEndpointAllowed.
+// MqttClient::Subscribe keeps this pointer until the MQTT thread finishes MQTTSubscribe.
+char sCommandSubscriptionTopic[MATTER_MQTT_MAX_TOPIC_LEN] = {};
 
 uint32_t sAttributePublishSeq = 0;
 BridgeSlot sBridgeSlots[kBridgeSlotCount];
@@ -206,7 +206,7 @@ CHIP_ERROR EnqueueReport(const chip::app::ConcreteAttributePath & path)
     const CHIP_ERROR readErr = sConfig.reader->ReadAsString(path, work.value, sizeof(work.value));
     if (readErr != CHIP_NO_ERROR)
     {
-        MATTER_MQTT_LOG_ERROR("attribute read failed ep=%u err=%" CHIP_ERROR_FORMAT, static_cast<unsigned>(path.mEndpointId),
+        MATTER_MQTT_LOG_ERROR("attribute read failed ep=%" PRIu16 " err=%" CHIP_ERROR_FORMAT, path.mEndpointId,
                               readErr.Format());
         return readErr;
     }
@@ -214,12 +214,12 @@ CHIP_ERROR EnqueueReport(const chip::app::ConcreteAttributePath & path)
     const CHIP_ERROR schedErr = sClient->ScheduleWork(ReportWorkHandler, &work, sizeof(work));
     if (schedErr != CHIP_NO_ERROR)
     {
-        MATTER_MQTT_LOG_ERROR("attribute report schedule failed ep=%u err=%" CHIP_ERROR_FORMAT,
-                              static_cast<unsigned>(path.mEndpointId), schedErr.Format());
+        MATTER_MQTT_LOG_ERROR("attribute report schedule failed ep=%" PRIu16 " err=%" CHIP_ERROR_FORMAT, path.mEndpointId,
+                              schedErr.Format());
         return schedErr;
     }
 
-    MATTER_MQTT_LOG_DETAIL("attribute report queued ep=%u attr=" ChipLogFormatMEI, static_cast<unsigned>(path.mEndpointId),
+    MATTER_MQTT_LOG_DETAIL("attribute report queued ep=%" PRIu16 " attr=" ChipLogFormatMEI, path.mEndpointId,
                            ChipLogValueMEI(path.mAttributeId));
     return CHIP_NO_ERROR;
 }
@@ -235,9 +235,8 @@ void HandleInboundCommandSlot(intptr_t arg)
     VerifyOrReturn(sConfig.injector != nullptr);
 
     const MatterMqttTopic::ParsedCommandTopic & command = slot->inbound.command;
-    MATTER_MQTT_LOG("inbound command ep=%u cluster=" ChipLogFormatMEI " cmd=" ChipLogFormatMEI,
-                    static_cast<unsigned>(command.endpoint), ChipLogValueMEI(command.clusterId),
-                    ChipLogValueMEI(command.commandId));
+    MATTER_MQTT_LOG("inbound command ep=%" PRIu16 " cluster=" ChipLogFormatMEI " cmd=" ChipLogFormatMEI, command.endpoint,
+                    ChipLogValueMEI(command.clusterId), ChipLogValueMEI(command.commandId));
 
     if (sConfig.injector->Invoke(command, slot->inbound.invokeTlv, slot->inbound.invokeTlvLen) != CHIP_NO_ERROR)
     {
@@ -306,7 +305,7 @@ bool OnInboundMessage(chip::CharSpan topic, chip::ByteSpan payload)
     return true;
 }
 
-// Subscribe to matter/v1/{deviceId}/ep/{endpoint}/cluster/+/cmd/+ for each registered endpoint except root.
+// Subscribe to matter/v1/{deviceId}/ep/+/cluster/+/cmd/+
 void SubscribeCommands()
 {
     DeviceMqttProfile * profile = sConfig.profile;
@@ -319,32 +318,21 @@ void SubscribeCommands()
         return;
     }
 
-    const uint16_t endpointCount = emberAfEndpointCount();
-    const auto qos               = static_cast<chip::DeviceLayer::Silabs::MqttQoS>(sConfig.commandQos);
-    for (uint16_t index = 0; index < endpointCount && index < MAX_ENDPOINT_COUNT; ++index)
+    const auto qos = static_cast<chip::DeviceLayer::Silabs::MqttQoS>(sConfig.commandQos);
+    if (MatterMqttTopic::BuildCommandSubscriptionTopic(profile->GetMqttDeviceNodeId(), sCommandSubscriptionTopic,
+                                                       MATTER_MQTT_MAX_TOPIC_LEN) != CHIP_NO_ERROR)
     {
-        const chip::EndpointId endpoint = emberAfEndpointFromIndex(index);
-        if (endpoint == chip::kInvalidEndpointId || endpoint == chip::kRootEndpointId)
-        {
-            continue;
-        }
-
-        char * topic = sCommandSubscriptionTopics[index];
-        if (MatterMqttTopic::BuildCommandSubscriptionTopic(profile->GetMqttDeviceNodeId(), endpoint, topic,
-                                                           MATTER_MQTT_MAX_TOPIC_LEN) != CHIP_NO_ERROR)
-        {
-            MATTER_MQTT_LOG_ERROR("command subscription topic build failed ep=%u", static_cast<unsigned>(endpoint));
-            continue;
-        }
-
-        if (sClient->Subscribe(topic, qos, nullptr) != CHIP_NO_ERROR)
-        {
-            MATTER_MQTT_LOG_ERROR("command subscription subscribe failed topic=%s", topic);
-            continue;
-        }
-        MATTER_MQTT_LOG("subscribed command subscription nodeId=0x" ChipLogFormatX64 " ep=%u topic=%s",
-                        ChipLogValueX64(profile->GetMqttDeviceNodeId()), static_cast<unsigned>(endpoint), topic);
+        MATTER_MQTT_LOG_ERROR("command subscription topic build failed");
+        return;
     }
+
+    if (sClient->Subscribe(sCommandSubscriptionTopic, qos, nullptr) != CHIP_NO_ERROR)
+    {
+        MATTER_MQTT_LOG_ERROR("command subscription subscribe failed topic=%s", sCommandSubscriptionTopic);
+        return;
+    }
+    MATTER_MQTT_LOG("subscribed command subscription nodeId=0x" ChipLogFormatX64 " topic=%s",
+                    ChipLogValueX64(profile->GetMqttDeviceNodeId()), sCommandSubscriptionTopic);
 }
 
 void InitOnMatterThread(intptr_t /* arg */)
@@ -402,12 +390,12 @@ void NotifyReportableAttributeChange(const chip::app::ConcreteAttributePath & pa
     DeviceMqttProfile * profile = sConfig.profile;
     VerifyOrReturn(profile != nullptr && profile->IsMqttDeviceIdKnown());
     VerifyOrReturn(profile->IsAttributeAllowed(path.mClusterId, path.mAttributeId));
-    MATTER_MQTT_LOG_DETAIL("attribute change ep=%u attr=" ChipLogFormatMEI, static_cast<unsigned>(path.mEndpointId),
+    MATTER_MQTT_LOG_DETAIL("attribute change ep=%" PRIu16 " attr=" ChipLogFormatMEI, path.mEndpointId,
                            ChipLogValueMEI(path.mAttributeId));
     if (EnqueueReport(path) != CHIP_NO_ERROR)
     {
-        MATTER_MQTT_LOG_ERROR("attribute change report dropped ep=%u attr=" ChipLogFormatMEI,
-                              static_cast<unsigned>(path.mEndpointId), ChipLogValueMEI(path.mAttributeId));
+        MATTER_MQTT_LOG_ERROR("attribute change report dropped ep=%" PRIu16 " attr=" ChipLogFormatMEI, path.mEndpointId,
+                              ChipLogValueMEI(path.mAttributeId));
     }
 }
 

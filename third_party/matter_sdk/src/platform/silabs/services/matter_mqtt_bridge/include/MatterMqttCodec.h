@@ -26,6 +26,8 @@
 #include <cstddef>
 #include <cstdint>
 
+namespace MatterMqttBridge {
+
 /** Decoded command argument name/value pairs from an inbound MQTT JSON payload. */
 namespace MatterMqttCodecTypes {
 
@@ -57,3 +59,5 @@ public:
 
     CHIP_ERROR DecodeArgs(chip::ByteSpan json, MatterMqttCodecTypes::ArgsView & out);
 };
+
+} // namespace MatterMqttBridge

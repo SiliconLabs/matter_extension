@@ -37,6 +37,7 @@ class VerifyVendorSilabs:
         self.logger = logging.getLogger(__name__)
         self.configure_logging(verbose)
         self.ignore_files = ["openthread-border-router-doc.slcp"]
+        self.ignore_dirs = ["third_party", "openthread_border_router_doc"]
 
     def configure_logging(self, verbose):
         """
@@ -52,8 +53,7 @@ class VerifyVendorSilabs:
         """
         files = []
         for root, dirnames, filenames in os.walk(directory):
-            # Exclude 'third_party' directory
-            dirnames[:] = [d for d in dirnames if d != 'third_party']
+            dirnames[:] = [d for d in dirnames if d not in self.ignore_dirs]
             for filename in filenames:
                 if filename.endswith(extensions) and filename not in self.ignore_files:
                     files.append(os.path.join(root, filename))
@@ -63,6 +63,10 @@ class VerifyVendorSilabs:
         """
         Verify if the file contains the string 'vendor: silabs' and performs additional checks for `.slcc` files.
         """
+        path_parts = os.path.normpath(file_path).split(os.sep)
+        if os.path.basename(file_path) in self.ignore_files or any(d in path_parts for d in self.ignore_dirs):
+            return True
+
         contains_vendor = True
         # Checking file: {file_path}
         try:

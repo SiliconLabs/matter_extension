@@ -420,6 +420,7 @@ def prepare_template_with_version(
     board_overrides: Dict[str, Dict[str, List[str]]] = {}
 
     demos_exclude = variants_config.get("demos_exclude", []) or []
+    demo_image_dirs = variants_config.get("demo_image_dirs", {}) or {}
     templates_hidden = variants_config.get("templates_hidden", []) or []
 
     if template_name == "templates.xml.j2":
@@ -459,6 +460,8 @@ def prepare_template_with_version(
         lines.append(f'{{% set templates_hidden = {templates_hidden} -%}}')
     if demos_exclude:
         lines.append(f'{{% set demos_exclude = {demos_exclude} -%}}')
+    if template_name == "demos.xml.j2" and demo_image_dirs:
+        lines.append(f'{{% set demo_image_dirs = {demo_image_dirs} -%}}')
 
     content = "\n".join(lines) + "\n" + content
 

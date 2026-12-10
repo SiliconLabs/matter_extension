@@ -224,3 +224,4 @@ SUB_ENDPOINT_ID=1 \
   accessory and NCP are on different fabrics, or the NCP holds a stale IPK.
   Factory-reset the NCP, decommission the accessory
   (`chip-tool pairing unpair <node-id>`) and re-run the script from step 2.
+- **FindOperationnalActive fails**. If using Silicon Labs 2026.12 release for the OTBR,  make sure to build it with `OTBR_MDNS=mDNSResponder` and `-DOTBR_OT_SRP_ADV_PROXY=OFF -DOTBR_SRP_ADVERTISING_PROXY=ON`

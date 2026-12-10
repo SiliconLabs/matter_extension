@@ -395,6 +395,7 @@ CHIP_ERROR SilabsMatterConfig::InitMatter(const char * appName)
     provisionManager.SetChannel(Provision::ProvisionChannel::GetInstance());
     provisionManager.SetResetHandler([]() { GetPlatform().SoftwareReset(); });
     ReturnErrorOnFailure(provisionManager.Init(false /*provisionByDefault*/));
+    ChipLogProgress(DeviceLayer, "Provision mode %s", provisionManager.IsProvisionRequired() ? "ENABLED" : "disabled");
 #elif defined(SL_MATTER_ENABLE_MULTI_OTA_REQUESTOR) && SL_MATTER_ENABLE_MULTI_OTA_REQUESTOR
     ReturnErrorOnFailure(Provision::ProvisionStorageWriter::GetInstance().Initialize());
 #endif

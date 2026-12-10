@@ -20,6 +20,8 @@
 #include <app-common/zap-generated/cluster-objects.h>
 #include <zap-generated/gen_config.h>
 
+using namespace MatterMqttBridge;
+
 namespace {
 
 using namespace chip::app::Clusters;

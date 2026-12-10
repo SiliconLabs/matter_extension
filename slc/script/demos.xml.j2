@@ -32,10 +32,11 @@
 {%- endif %}
 {%- for board in boards_to_process %}
 {%- if not variant.boards or board in variant.boards %}
+{%- set image_board = demo_image_dirs[board] if demo_image_dirs is defined and board in demo_image_dirs else board %}
 {%- if board in wifi_boards %}
-{%- set image_file = 'asset://extension.matter_' + matter_version + '/demos/' + board + '/' + example.name + '_solution' + variant.solution_suffix + '/artifact/' + example.name + '.rps' %}
+{%- set image_file = 'asset://extension.matter_' + matter_version + '/demos/' + image_board + '/' + example.name + '_solution' + variant.solution_suffix + '/artifact/' + example.name + '.rps' %}
 {%- else %}
-{%- set image_file = 'asset://extension.matter_' + matter_version + '/demos/' + board + '/' + example.name + '_solution' + variant.solution_suffix + '/artifact/' + example.name + '_full.s37' %}
+{%- set image_file = 'asset://extension.matter_' + matter_version + '/demos/' + image_board + '/' + example.name + '_solution' + variant.solution_suffix + '/artifact/' + example.name + '_full.s37' %}
 {%- endif %}
 {%- set demo_name = board + '.demo.' + example.name + variant.suffix %}
 {%- if variant.label_suffix and ' over ' in example.label %}

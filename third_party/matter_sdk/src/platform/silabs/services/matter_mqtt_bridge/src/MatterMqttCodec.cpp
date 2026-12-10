@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <cstring>
 
+namespace MatterMqttBridge {
 namespace {
 
 constexpr char kArgsPrefix[] = "{\"args\":{";
@@ -151,3 +152,5 @@ CHIP_ERROR MatterMqttJsonCodec::DecodeArgs(chip::ByteSpan json, MatterMqttCodecT
     }
     return CHIP_NO_ERROR;
 }
+
+} // namespace MatterMqttBridge

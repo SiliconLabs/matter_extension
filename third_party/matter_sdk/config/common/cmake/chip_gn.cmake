@@ -190,12 +190,12 @@ macro(matter_build target)
     # ==============================================================================
     # Link required libraries
     # ==============================================================================
+    if (ARG_LIB_SHELL)
+        target_link_libraries(${target} INTERFACE "-Wl,--whole-archive,${MATTER_LIB_DIR}/libCHIPShell.a,--no-whole-archive")
+    endif()
+
     target_link_libraries(${target} INTERFACE -Wl,--start-group ${MATTER_LIBRARIES} -Wl,--end-group)
     add_dependencies(${target} chip-gn)
-
-    if (ARG_LIB_SHELL)
-        target_link_options(${target} INTERFACE -Wl,--whole-archive ${MATTER_LIB_DIR}/libCHIPShell.a -Wl,--no-whole-archive)
-    endif()
 
     if (ARG_LIB_TESTS)
         target_link_options(${target} INTERFACE -Wl,--whole-archive ${MATTER_LIB_DIR}/libCHIP_tests.a -Wl,--no-whole-archive)

@@ -33,6 +33,10 @@
 
 // TODO add includes ?
 extern "C" {
+#if defined(SL_SI91X_BOARD_INIT)
+#include "rsi_board.h"
+#endif // SL_SI91X_BOARD_INIT
+
 #include "sl_si91x_hal_soc_soft_reset.h"
 #include "sl_si91x_common_flash.h"
 #ifdef SL_CATALOG_SIMPLE_BUTTON_PRESENT
@@ -116,6 +120,11 @@ CHIP_ERROR SilabsPlatform::Init(void)
 #ifdef ENABLE_WSTK_LEDS
 void SilabsPlatform::InitLed(void)
 {
+    // TODO: RSI_Board_Init remuxes LED0 after LCD/ULP-SSI steals ULP_GPIO_2. This needs to be removed
+    // after WifiSDK fixes the board RTE SSI MISO pin mapping.
+#if defined(SL_SI91X_BOARD_INIT)
+    RSI_Board_Init();
+#endif // SL_SI91X_BOARD_INIT
     SilabsPlatformAbstractionBase::InitLed();
 }
 

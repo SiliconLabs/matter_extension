@@ -1610,7 +1610,18 @@ limitations under the License.
         <class>Simple</class>
         <scope>Endpoint</scope>
         <clusters>
+            <include cluster="Descriptor" client="false" server="true" clientLocked="true" serverLocked="true">
+                <features>
+                    <feature code="TAGLIST" name="TagList">
+                        <mandatoryConform>
+                            <condition name="Duplicate"></condition>
+                        </mandatoryConform>
+                    </feature>
+                </features>
+            </include>
+            <include cluster="Fixed Label" client="false" server="false" clientLocked="true" serverLocked="false"></include>
             <include cluster="Meter Identification" client="false" server="true" clientLocked="true" serverLocked="true"></include>
+            <include cluster="User Label" client="false" server="false" clientLocked="true" serverLocked="false"></include>
         </clusters>
     </deviceType>
     <deviceType>

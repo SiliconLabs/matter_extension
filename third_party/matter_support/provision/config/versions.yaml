@@ -154,3 +154,4 @@
       - Provisioning Lib refactored to a core lib per Cortex ABI (currently m4 and m33)
       - Abstracted the Provision Storage writer and reader, and Provision Channels.
       - Generator firmware is built using the core lib rather than from source.
+      - MQTT and HTTPS OTA parameters (mqtt_*, https_*) as custom parameter IDs for the Flash storage backend.

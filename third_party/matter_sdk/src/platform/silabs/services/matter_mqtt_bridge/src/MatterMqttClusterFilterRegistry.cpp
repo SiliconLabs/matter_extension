@@ -26,6 +26,8 @@
 #include <lib/support/CodeUtils.h>
 #include <lib/support/logging/CHIPLogging.h>
 
+namespace MatterMqttBridge {
+
 MatterMqttClusterFilterRegistry::MatterMqttClusterFilterRegistry(chip::Span<const MatterMqttClusterFilter> filters)
     : mFilters(filters)
 {}
@@ -123,3 +125,5 @@ bool ValidateParsedCommand(const DeviceMqttProfile & profile, const MatterMqttCl
 
     return true;
 }
+
+} // namespace MatterMqttBridge

@@ -33,12 +33,22 @@ enabled_variants:
 # Apps that should be hidden in templates xml but not internal quality
 templates_hidden:
   - matter_thread_soc_zigbee_light_series_2_freertos
+  - matter_mg_soc_generator_firmware_trustzone_freertos
 
 # Apps that should not appear in demos xml (as they are not built in ci)
 demos_exclude:
   - matter_thread_soc_lighting_app_trustzone_series_3_freertos
   - matter_wifi_917_ncp_lock_app_dual_stack_freertos
   - matter_mg_soc_generator_firmware_trustzone_freertos
+  - matter_mg_soc_generator_firmware_freertos
+  - matter_siwx917_soc_generator_firmware_freertos
+  - matter_wifi_soc_thermostat_dual_stack_freertos
+
+# Studio board id -> directory slc/build.sh writes and the demo zip uploads.
+# build.sh drops a ";sdk" selector and turns "board,PART" into "board_PART".
+demo_image_dirs:
+  brd4319a: brd4319a_a00
+  brd1019a: brd1019a_SIMG301M113WIH
 
 # Hard-coded board lists for templates for any corner cases
 templates_board_overrides:
@@ -71,5 +81,3 @@ use_ci_boards_for_demos:
   matter_wifi_917_ncp_fan_control_app_freertos: _ncp_917
   matter_wifi_917_ncp_window_app_freertos: _ncp_917
   matter_thread_soc_lighting_app_trustzone_series_2_freertos: _trustzone
-  matter_mg_soc_generator_firmware_freertos: gfw-builder
-  matter_siwx917_soc_generator_firmware_freertos: gfw-builder

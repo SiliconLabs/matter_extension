@@ -27,6 +27,8 @@
 
 #include <cstddef>
 
+namespace MatterMqttBridge {
+
 /**
  * Builds and parses MQTT topics for the Matter MQTT bridge v1 contract.
  * Path ids use uppercase hex without a "0x" prefix or leading zeros.
@@ -36,7 +38,7 @@ namespace MatterMqttTopic {
 CHIP_ERROR BuildAttributeTopic(chip::NodeId deviceNodeId, chip::EndpointId ep, chip::ClusterId clusterId,
                                chip::AttributeId attributeId, char * out, size_t outLen);
 
-CHIP_ERROR BuildCommandSubscriptionTopic(chip::NodeId deviceNodeId, chip::EndpointId endpoint, char * out, size_t outLen);
+CHIP_ERROR BuildCommandSubscriptionTopic(chip::NodeId deviceNodeId, char * out, size_t outLen);
 
 struct ParsedCommandTopic
 {
@@ -50,3 +52,5 @@ struct ParsedCommandTopic
 CHIP_ERROR ParseCommandTopic(chip::CharSpan topic, ParsedCommandTopic & out);
 
 } // namespace MatterMqttTopic
+
+} // namespace MatterMqttBridge

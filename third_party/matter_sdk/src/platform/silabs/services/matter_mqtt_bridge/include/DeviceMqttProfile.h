@@ -24,6 +24,8 @@
 #include <lib/core/DataModelTypes.h>
 #include <lib/core/NodeId.h>
 
+namespace MatterMqttBridge {
+
 /**
  * Product ACL and MQTT topic device id. Applications supply a concrete subclass.
  */
@@ -36,7 +38,7 @@ public:
     virtual bool IsAttributeAllowed(chip::ClusterId cluster, chip::AttributeId attribute) const;
 
     /**
-     * True when @p endpoint is a configured, enabled Ember endpoint (emberAfIndexFromEndpoint).
+     * True when @p endpoint is a configured, enabled Ember endpoint (emberAfIndexFromEndpoint) and is not root (0).
      * Default uses the static endpoint table; safe from the MQTT thread for fixed topologies.
      */
     virtual bool IsEndpointAllowed(chip::EndpointId endpoint) const;
@@ -46,3 +48,5 @@ public:
     virtual chip::NodeId GetMqttDeviceNodeId() const = 0;
     virtual bool IsMqttDeviceIdKnown() const         = 0;
 };
+
+} // namespace MatterMqttBridge

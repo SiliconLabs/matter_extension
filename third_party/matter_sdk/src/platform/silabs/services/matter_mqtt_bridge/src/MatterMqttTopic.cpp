@@ -19,9 +19,9 @@
 #include "MatterMqttTopic.h"
 
 #include <lib/support/CodeUtils.h>
+#include <lib/support/StringBuilder.h>
 
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 
 namespace {
@@ -132,13 +132,14 @@ CHIP_ERROR ParseTopicHexEndpoint(const char * begin, const char * end, chip::End
 
 } // namespace
 
+namespace MatterMqttBridge {
 namespace MatterMqttTopic {
 
 // Outbound attribute report: matter/v1/{nodeId}/ep/{ep}/cluster/{clusterId}/attr/{attributeId}
 CHIP_ERROR BuildAttributeTopic(chip::NodeId deviceNodeId, chip::EndpointId ep, chip::ClusterId clusterId,
                                chip::AttributeId attributeId, char * out, size_t outLen)
 {
-    VerifyOrReturnError(out != nullptr, CHIP_ERROR_INVALID_ARGUMENT);
+    VerifyOrReturnError(out != nullptr && outLen > 0, CHIP_ERROR_INVALID_ARGUMENT);
 
     char deviceHex[MATTER_MQTT_DEVICE_ID_LEN];
     char epHex[MATTER_MQTT_DEVICE_ID_LEN];
@@ -150,25 +151,32 @@ CHIP_ERROR BuildAttributeTopic(chip::NodeId deviceNodeId, chip::EndpointId ep, c
     ReturnErrorOnFailure(FormatTopicHexU64(static_cast<uint64_t>(clusterId), clusterHex, sizeof(clusterHex)));
     ReturnErrorOnFailure(FormatTopicHexU64(static_cast<uint64_t>(attributeId), attrHex, sizeof(attrHex)));
 
-    const int n = snprintf(out, outLen, "%.*s%s/ep/%s/cluster/%s/attr/%s", static_cast<int>(sizeof(kTopicPrefix) - 1),
-                           kTopicPrefix, deviceHex, epHex, clusterHex, attrHex);
-    VerifyOrReturnError(n >= 0 && static_cast<size_t>(n) < outLen, CHIP_ERROR_BUFFER_TOO_SMALL);
+    chip::StringBuilderBase topic(out, outLen);
+    topic.Add(kTopicPrefix)
+         .Add(deviceHex)
+         .Add("/ep/")
+         .Add(epHex)
+         .Add("/cluster/")
+         .Add(clusterHex)
+         .Add("/attr/")
+         .Add(attrHex);
+    VerifyOrReturnError(topic.Fit(), CHIP_ERROR_BUFFER_TOO_SMALL);
     return CHIP_NO_ERROR;
 }
 
-// Inbound command subscription filter: matter/v1/{nodeId}/ep/{endpoint}/cluster/+/cmd/+
-CHIP_ERROR BuildCommandSubscriptionTopic(chip::NodeId deviceNodeId, chip::EndpointId endpoint, char * out, size_t outLen)
+// Inbound command subscription filter: matter/v1/{nodeId}/ep/+/cluster/+/cmd/+
+CHIP_ERROR BuildCommandSubscriptionTopic(chip::NodeId deviceNodeId, char * out, size_t outLen)
 {
-    VerifyOrReturnError(out != nullptr, CHIP_ERROR_INVALID_ARGUMENT);
+    VerifyOrReturnError(out != nullptr && outLen > 0, CHIP_ERROR_INVALID_ARGUMENT);
 
     char deviceHex[MATTER_MQTT_DEVICE_ID_LEN];
-    char endpointHex[MATTER_MQTT_DEVICE_ID_LEN];
     ReturnErrorOnFailure(FormatTopicHexU64(static_cast<uint64_t>(deviceNodeId), deviceHex, sizeof(deviceHex)));
-    ReturnErrorOnFailure(FormatTopicHexU64(static_cast<uint64_t>(endpoint), endpointHex, sizeof(endpointHex)));
 
-    const int n = snprintf(out, outLen, "%.*s%s/ep/%s/cluster/+/cmd/+", static_cast<int>(sizeof(kTopicPrefix) - 1), kTopicPrefix,
-                           deviceHex, endpointHex);
-    VerifyOrReturnError(n >= 0 && static_cast<size_t>(n) < outLen, CHIP_ERROR_BUFFER_TOO_SMALL);
+    chip::StringBuilderBase topic(out, outLen);
+    topic.Add(kTopicPrefix)
+         .Add(deviceHex)
+         .Add("/ep/+/cluster/+/cmd/+");
+    VerifyOrReturnError(topic.Fit(), CHIP_ERROR_BUFFER_TOO_SMALL);
     return CHIP_NO_ERROR;
 }
 
@@ -212,3 +220,4 @@ CHIP_ERROR ParseCommandTopic(chip::CharSpan topic, ParsedCommandTopic & out)
 }
 
 } // namespace MatterMqttTopic
+} // namespace MatterMqttBridge

@@ -25,6 +25,8 @@
 
 #include <cstdint>
 
+namespace MatterMqttBridge {
+
 /**
  * Dependency injection bundle for @ref MatterMqttBridge::Init.
  * @p profile must be a non-null DeviceMqttProfile subclass. JSON codec is fixed (MatterMqttJsonCodec) in the bridge.
@@ -42,3 +44,5 @@ public:
     uint8_t reportQos                                = 0;
     bool reportRetained                              = false;
 };
+
+} // namespace MatterMqttBridge

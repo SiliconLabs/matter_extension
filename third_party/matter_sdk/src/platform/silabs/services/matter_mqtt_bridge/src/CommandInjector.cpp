@@ -28,6 +28,9 @@
 #include <lib/support/CodeUtils.h>
 #include <lib/support/logging/CHIPLogging.h>
 
+#include <cinttypes>
+
+namespace MatterMqttBridge {
 namespace {
 
 using namespace chip;
@@ -47,15 +50,6 @@ CHIP_ERROR InitInvokeTlvReader(const uint8_t * tlv, size_t tlvLen, TLVReader & r
 
 } // namespace
 
-CHIP_ERROR MqttCommandInjector::EncodeInvokeTlv(chip::ClusterId clusterId, chip::CommandId commandId,
-                                                const MatterMqttCodecTypes::ArgsView * args, uint8_t * tlvBuffer,
-                                                size_t tlvBufferSize, size_t & tlvLen) const
-{
-    TLVReader reader;
-    tlvLen = 0;
-    return BuildInvokeReader(clusterId, commandId, args, tlvBuffer, tlvBufferSize, reader, tlvLen);
-}
-
 CHIP_ERROR MqttCommandInjector::Invoke(const MatterMqttTopic::ParsedCommandTopic & command, const uint8_t * invokeTlv,
                                        size_t invokeTlvLen)
 {
@@ -73,8 +67,8 @@ CHIP_ERROR MqttCommandInjector::Invoke(const MatterMqttTopic::ParsedCommandTopic
         if (captured.has_value() && !captured->IsSuccess())
         {
             const CHIP_ERROR err = DataModel::ActionReturnStatus(*captured).GetUnderlyingError();
-            MATTER_MQTT_LOG_ERROR("InvokeCommand failed ep=%u cmd=" ChipLogFormatMEI " err=%" CHIP_ERROR_FORMAT,
-                                  static_cast<unsigned>(command.endpoint), ChipLogValueMEI(command.commandId), err.Format());
+            MATTER_MQTT_LOG_ERROR("InvokeCommand failed ep=%" PRIu16 " cmd=" ChipLogFormatMEI " err=%" CHIP_ERROR_FORMAT,
+                                  command.endpoint, ChipLogValueMEI(command.commandId), err.Format());
             return err;
         }
         return CHIP_NO_ERROR;
@@ -82,9 +76,11 @@ CHIP_ERROR MqttCommandInjector::Invoke(const MatterMqttTopic::ParsedCommandTopic
     if (status->IsError())
     {
         const CHIP_ERROR err = status->GetUnderlyingError();
-        MATTER_MQTT_LOG_ERROR("InvokeCommand failed ep=%u cmd=" ChipLogFormatMEI " err=%" CHIP_ERROR_FORMAT,
-                              static_cast<unsigned>(command.endpoint), ChipLogValueMEI(command.commandId), err.Format());
+        MATTER_MQTT_LOG_ERROR("InvokeCommand failed ep=%" PRIu16 " cmd=" ChipLogFormatMEI " err=%" CHIP_ERROR_FORMAT,
+                              command.endpoint, ChipLogValueMEI(command.commandId), err.Format());
         return err;
     }
     return CHIP_NO_ERROR;
 }
+
+} // namespace MatterMqttBridge

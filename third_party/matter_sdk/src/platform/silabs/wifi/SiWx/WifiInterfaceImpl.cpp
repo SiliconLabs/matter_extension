@@ -146,6 +146,9 @@ constexpr uint32_t kNeutralLessSwitchSettleDelayMs = 250;
 // Time after the last received packet before the NWP enters sleep (ASSOCIATED_POWER_SAVE_LOW_LATENCY).
 // Shorter than the SDK default (50 ms) to meet the neutral-less switch power budget.
 constexpr uint8_t kWifiMonitorIntervalMs = 30;
+// TODO: Remove this once it comes in wiseconnect SDK
+// Timeout for the Association/Authentication timeout
+constexpr uint32_t kAssociationTimeoutMs = 100;
 #endif // SL_MATTER_NEUTRAL_LESS_SWITCH_WIFI
 
 // Convert sl_wifi_security_t to Matter WiFiSecurityBitmap flags
@@ -564,6 +567,11 @@ CHIP_ERROR WifiInterfaceImpl::InitWiFiStack(void)
     VerifyOrReturnError(
         status == SL_STATUS_OK, CHIP_ERROR_INTERNAL,
         ChipLogError(DeviceLayer, "Failed to set application profile config: 0x%lx", static_cast<uint32_t>(status)));
+        // TODO: Remove this once it is fixed in the wiseconnect SDK
+        // in the sl_net_set_application_profile_config, the timeout is not set correctly
+        status = sl_wifi_configure_timeout(SL_WIFI_CLIENT_INTERFACE, SL_WIFI_AUTHENTICATION_ASSOCIATION_TIMEOUT, kAssociationTimeoutMs);
+        VerifyOrReturnError(status == SL_STATUS_OK, CHIP_ERROR_INTERNAL,
+            ChipLogError(DeviceLayer, "sl_wifi_configure_timeout failed: 0x%" PRIx32, status));
 #endif // SL_MATTER_NEUTRAL_LESS_SWITCH_WIFI
 
     return CHIP_NO_ERROR;

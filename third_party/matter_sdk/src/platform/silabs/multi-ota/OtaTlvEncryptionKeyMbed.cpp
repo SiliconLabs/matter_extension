@@ -16,10 +16,52 @@
  *    limitations under the License.
  */
 
-#include "OtaTlvEncryptionKey.h"
-#include "psa/crypto.h"
+// Mbed TLS 4 / TF-PSA-Crypto gates legacy crypto APIs behind this macro.
+// Must be set before including any mbedtls/psa header (OtaTlvEncryptionKey.h includes psa/crypto.h).
+#ifndef MBEDTLS_DECLARE_PRIVATE_IDENTIFIERS
+#define MBEDTLS_DECLARE_PRIVATE_IDENTIFIERS
+#endif
 
+#include "OtaTlvEncryptionKey.h"
+
+#include <mbedtls/private/aes.h>
+
+#include <algorithm>
 #include <string.h>
+
+namespace {
+
+CHIP_ERROR DecryptCtr(mbedtls_aes_context & aesContext, uint8_t (&iv)[16], chip::MutableByteSpan & block)
+{
+    uint8_t streamBlock[16] = { 0 };
+
+    for (size_t offset = 0; offset < block.size();)
+    {
+        if (mbedtls_aes_crypt_ecb(&aesContext, MBEDTLS_AES_ENCRYPT, iv, streamBlock) != 0)
+        {
+            return CHIP_ERROR_INTERNAL;
+        }
+
+        const size_t bytes = std::min(sizeof(streamBlock), block.size() - offset);
+        for (size_t index = 0; index < bytes; ++index)
+        {
+            block.data()[offset + index] ^= streamBlock[index];
+        }
+
+        for (size_t index = sizeof(iv); index > 0; --index)
+        {
+            if (++iv[index - 1] != 0)
+            {
+                break;
+            }
+        }
+        offset += bytes;
+    }
+
+    return CHIP_NO_ERROR;
+}
+
+} // namespace
 
 namespace chip {
 namespace DeviceLayer {
@@ -27,7 +69,7 @@ namespace Silabs {
 
 CHIP_ERROR OtaTlvEncryptionKey::Decrypt(const ByteSpan & key, MutableByteSpan & block, uint32_t & mIVOffset)
 {
-    uint8_t iv[16]           = { AU8IV_INIT_VALUE };
+    uint8_t iv[16] = { AU8IV_INIT_VALUE };
 
     // Set IV based on mIVOffset
     uint32_t counter = ((uint32_t) iv[12] << 24) | ((uint32_t) iv[13] << 16) | ((uint32_t) iv[14] << 8) | (uint32_t) iv[15];
@@ -38,75 +80,27 @@ CHIP_ERROR OtaTlvEncryptionKey::Decrypt(const ByteSpan & key, MutableByteSpan & 
     iv[14] = (counter >> 8) & 0xFF;
     iv[15] = counter & 0xFF;
 
-    if (psa_crypto_init() != PSA_SUCCESS)
-    {
-        ChipLogError(DeviceLayer, "Failed to initialize PSA Crypto");
-        return CHIP_ERROR_INTERNAL;
-    }
-    // Key attributes
-    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
-    psa_set_key_type(&attributes, PSA_KEY_TYPE_AES);
-    psa_set_key_bits(&attributes, key.size() * 8);
-    psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_ENCRYPT | PSA_KEY_USAGE_DECRYPT);
-    psa_set_key_algorithm(&attributes, PSA_ALG_CTR);
+    mbedtls_aes_context aes_ctx;
+    mbedtls_aes_init(&aes_ctx);
 
-    // Load key
-    psa_key_id_t key_id = PSA_KEY_ID_NULL;
-    psa_status_t status = psa_import_key(&attributes, key.data(), key.size(), &key_id);
-    if (PSA_SUCCESS != status)
+    if (mbedtls_aes_setkey_enc(&aes_ctx, key.data(), (key.size() * 8)) != 0)
     {
         ChipLogError(DeviceLayer, "Failed to set AES key");
+        mbedtls_aes_free(&aes_ctx);
         return CHIP_ERROR_INTERNAL;
     }
 
-    // Operation
-    psa_cipher_operation_t operation = PSA_CIPHER_OPERATION_INIT;
-    status = psa_cipher_encrypt_setup(&operation, key_id, PSA_ALG_CTR);
-    if (PSA_SUCCESS != status)
-    {
-        ChipLogError(DeviceLayer, "Failed to setup AES-CTR operation");
-        psa_destroy_key(key_id);
-        return CHIP_ERROR_INTERNAL;
-    }
-
-    // IV
-    status = psa_cipher_set_iv(&operation, iv, 16);
-    if (PSA_SUCCESS != status)
-    {
-        ChipLogError(DeviceLayer, "Failed to set AES-CTR IV");
-        psa_cipher_abort(&operation);
-        psa_destroy_key(key_id);
-        return CHIP_ERROR_INTERNAL;
-    }
-
-    // Encrypt
-    size_t output_len = 0;
-    status = psa_cipher_update(&operation,
-                            block.data(), block.size(),
-                            block.data(), block.size(),
-                            &output_len);
-    if (PSA_SUCCESS != status)
+    if (DecryptCtr(aes_ctx, iv, block) != CHIP_NO_ERROR)
     {
         ChipLogError(DeviceLayer, "AES-CTR decryption failed");
-        psa_cipher_abort(&operation);
-        psa_destroy_key(key_id);
+        mbedtls_aes_free(&aes_ctx);
         return CHIP_ERROR_INTERNAL;
     }
-
-    // Finalize
-    size_t final_len = 0;
-    status = psa_cipher_finish(&operation, block.data() + output_len, block.size() - output_len, &final_len);
-    if (PSA_SUCCESS != status)
-    {
-        ChipLogError(DeviceLayer, "Failed to finish AES-CTR decryption");
-        psa_destroy_key(key_id);
-        return CHIP_ERROR_INTERNAL;
-    }
-    psa_destroy_key(key_id);
 
     mIVOffset += block.size();
 
     ChipLogProgress(DeviceLayer, "Decryption complete");
+    mbedtls_aes_free(&aes_ctx);
     return CHIP_NO_ERROR;
 }
 } // namespace Silabs

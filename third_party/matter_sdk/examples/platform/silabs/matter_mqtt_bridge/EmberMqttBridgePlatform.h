@@ -23,17 +23,17 @@
 #include <MatterMqttCodec.h>
 
 /** Codegen attribute accessor read path for MQTT outbound reports. */
-class EmberMqttAttributeValueReader final : public AttributeValueReader
+class EmberMqttAttributeValueReader final : public MatterMqttBridge::AttributeValueReader
 {
 public:
     CHIP_ERROR ReadAsString(const chip::app::ConcreteAttributePath & path, char * out, size_t outLen) override;
 };
 
 /** Ember/codegen path: MQTT JSON command args to invoke TLV. */
-class PlatformMqttCommandInjector final : public MqttCommandInjector
+class PlatformMqttCommandInjector final : public MatterMqttBridge::MqttCommandInjector
 {
 public:
-    CHIP_ERROR BuildInvokeReader(chip::ClusterId clusterId, chip::CommandId commandId,
-                                 const MatterMqttCodecTypes::ArgsView * args, uint8_t * tlvBuffer, size_t tlvBufferSize,
-                                 chip::TLV::TLVReader & reader, size_t & tlvLen) const override;
+    CHIP_ERROR EncodeInvokeTlv(chip::ClusterId clusterId, chip::CommandId commandId,
+                             const MatterMqttBridge::MatterMqttCodecTypes::ArgsView * args, uint8_t * tlvBuffer,
+                             size_t tlvBufferSize, size_t & tlvLen) const override;
 };

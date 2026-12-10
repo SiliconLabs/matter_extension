@@ -23,6 +23,8 @@
 #include <lib/support/CodeUtils.h>
 #include <server/Server.h>
 
+using namespace MatterMqttBridge;
+
 PlatformDeviceMqttProfile::PlatformDeviceMqttProfile(const MatterMqttClusterFilterRegistry * filterRegistry)
     : mFilterRegistry(filterRegistry)
 {}

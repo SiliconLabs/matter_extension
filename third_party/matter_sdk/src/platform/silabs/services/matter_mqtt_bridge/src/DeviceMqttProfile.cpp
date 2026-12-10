@@ -20,6 +20,8 @@
 
 #include <app/util/attribute-storage.h>
 
+namespace MatterMqttBridge {
+
 bool DeviceMqttProfile::IsAttributeAllowed(chip::ClusterId cluster, chip::AttributeId attribute) const
 {
     (void) cluster;
@@ -29,5 +31,7 @@ bool DeviceMqttProfile::IsAttributeAllowed(chip::ClusterId cluster, chip::Attrib
 
 bool DeviceMqttProfile::IsEndpointAllowed(chip::EndpointId endpoint) const
 {
-    return emberAfIndexFromEndpoint(endpoint) != kEmberInvalidEndpointIndex;
+    return endpoint != chip::kRootEndpointId && emberAfIndexFromEndpoint(endpoint) != kEmberInvalidEndpointIndex;
 }
+
+} // namespace MatterMqttBridge

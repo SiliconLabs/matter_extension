@@ -25,10 +25,10 @@
 #include <lib/support/Span.h>
 #include <MatterMqttBridgeConfig.h>
 
-class PlatformDeviceMqttProfile final : public DeviceMqttProfile
+class PlatformDeviceMqttProfile final : public MatterMqttBridge::DeviceMqttProfile
 {
 public:
-    explicit PlatformDeviceMqttProfile(const MatterMqttClusterFilterRegistry * filterRegistry);
+    explicit PlatformDeviceMqttProfile(const MatterMqttBridge::MatterMqttClusterFilterRegistry * filterRegistry);
 
     bool IsAttributeAllowed(chip::ClusterId cluster, chip::AttributeId attribute) const override;
 
@@ -37,18 +37,18 @@ public:
     bool IsMqttDeviceIdKnown() const override;
 
 private:
-    const MatterMqttClusterFilterRegistry * mFilterRegistry;
+    const MatterMqttBridge::MatterMqttClusterFilterRegistry * mFilterRegistry;
     chip::NodeId mMqttDeviceNodeId = chip::kUndefinedNodeId;
     bool mMqttDeviceIdKnown        = false;
 };
 
-class PlatformMqttBridgeConfig final : public MatterMqttBridgeConfig
+class PlatformMqttBridgeConfig final : public MatterMqttBridge::MatterMqttBridgeConfig
 {
 public:
     PlatformMqttBridgeConfig();
 
 private:
-    MatterMqttClusterFilterRegistry mFilterRegistry;
+    MatterMqttBridge::MatterMqttClusterFilterRegistry mFilterRegistry;
     PlatformDeviceMqttProfile mProfile;
     PlatformMqttCommandInjector mCommandInjector;
     EmberMqttAttributeValueReader mAttributeReader;
@@ -56,4 +56,4 @@ private:
 
 extern PlatformMqttBridgeConfig gPlatformMqttBridgeConfig;
 
-chip::Span<const MatterMqttClusterFilter> GetPlatformMqttClusterFilters();
+chip::Span<const MatterMqttBridge::MatterMqttClusterFilter> GetPlatformMqttClusterFilters();

@@ -26,6 +26,7 @@ include:
       - path: AddressPolicy.h
       - path: AddressPolicy_LibNlImpl.h
       - path: Server.h
+      - path: PacketSourceFilter.h
       - path: RecordData.h
       - path: MinMdnsConfig.h
 label: address_policy
