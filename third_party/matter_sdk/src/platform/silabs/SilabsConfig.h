@@ -40,6 +40,10 @@
 #define KVS_MAX_ENTRIES 255 // Available key slot count for Kvs Key mapping.
 #endif
 
+#ifndef SL_MATTER_KVS_CLEANUP_TASK_SIZE
+#define SL_MATTER_KVS_CLEANUP_TASK_SIZE 1536
+#endif
+
 // Delay before Key/Value is actually saved in NVM
 #ifndef SL_KVS_SAVE_DELAY_SECONDS
 #define SL_KVS_SAVE_DELAY_SECONDS 2

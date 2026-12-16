@@ -602,8 +602,19 @@ void WifiInterfaceImpl::ProcessEvent(WifiPlatformEvent event)
 
     case WifiPlatformEvent::kStationDisconnect: {
         ChipLogDetail(DeviceLayer, "WifiPlatformEvent::kStationDisconnect");
-        TriggerPlatformWifiDisconnection();
-        ClearWifiDisconnectedState();
+        sl_status_t status = TriggerPlatformWifiDisconnection();
+        if (status == SL_STATUS_OK) {
+            ClearWifiDisconnectedState();
+#if CHIP_CONFIG_ENABLE_ICD_SERVER
+            // Re-apply sleep policy now that the STA is down; commands issued during the disconnect are flushed.
+            CHIP_ERROR err =
+                WifiSleepManager::GetInstance().VerifyAndTransitionToLowPowerMode(WifiSleepManager::PowerEvent::kGenericEvent);
+            if (err != CHIP_NO_ERROR)
+            {
+                ChipLogError(DeviceLayer, "Disconnect sleep transition failed: %" CHIP_ERROR_FORMAT, err.Format());
+            }
+#endif // CHIP_CONFIG_ENABLE_ICD_SERVER
+        }
     }
     break;
 
@@ -706,6 +717,7 @@ sl_status_t WifiInterfaceImpl::JoinWifiNetwork(void)
 
     wfx_rsi.dev_state.Clear(WifiInterface::WifiState::kStationConnecting).Clear(WifiInterface::WifiState::kStationConnected);
     mLastDisconnectionReason = status;
+    ClearLitSleepDisconnect();
     WifiInterface::NotifyDisconnection(status);
 
 #if CHIP_CONFIG_ENABLE_ICD_SERVER
@@ -749,6 +761,7 @@ sl_status_t WifiInterfaceImpl::JoinCallback(sl_wifi_event_t event, char * result
 
         WifiInterfaceImpl & self      = WifiInterfaceImpl::GetInstance();
         self.mLastDisconnectionReason = status;
+        self.ClearLitSleepDisconnect();
         self.NotifyDisconnection(status);
     }
 
@@ -903,7 +916,11 @@ CHIP_ERROR WifiInterfaceImpl::ConfigureLITConnect()
     VerifyOrReturnError(!IsStationConnected(), CHIP_NO_ERROR);
 
     CHIP_ERROR err = ConnectToAccessPoint();
-    VerifyOrReturnError(err == CHIP_NO_ERROR || err == CHIP_ERROR_IN_PROGRESS, err);
+    if (err != CHIP_NO_ERROR && err != CHIP_ERROR_IN_PROGRESS)
+    {
+        ClearLitSleepDisconnect();
+        return err;
+    }
 
     return CHIP_NO_ERROR;
 }
@@ -917,6 +934,7 @@ CHIP_ERROR WifiInterfaceImpl::ConfigureLITDisconnect()
     // second DISCONNECT with SL_STATUS_OK that disables ConnectivityManager auto-reconnect.
     VerifyOrReturnError(IsStationConnected(), CHIP_NO_ERROR);
 
+    mLitSleepDisconnect = true;
     TriggerDisconnection();
     return CHIP_NO_ERROR;
 }

@@ -69,6 +69,7 @@ component:
   - { id: matter_platform_mg }
   - { id: matter_groups }
   - { id: matter_group_key_mgmt }
+  - { id: matter_groupcast }
   - { id: matter_descriptor }
   - { id: matter_localization_configuration }
   - { id: matter_crypto }
@@ -221,7 +222,9 @@ define:
   - name: NVM3_DEFAULT_NVM_SIZE
     value: 40960
   - name: NVM3_DEFAULT_MAX_OBJECT_SIZE
-    value: 4092
+    value: 1500
+  - name: NVM3_DEFAULT_CACHE_SIZE
+    value: 400
   - name: SL_CLI_TICK_ENABLE
     value: 0
 

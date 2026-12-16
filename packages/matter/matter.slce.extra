@@ -233,7 +233,7 @@ components:
   - matter_performance_testing
   - matter_peripherals
   - matter_peripherals_917soc
-  - matter_platform_low_power
+  - matter_em2
   - matter_platform_mg
   - matter_platform_siwx917
   - matter_platform_template
@@ -716,7 +716,7 @@ extra_files:
   - slc/component/matter-platform/low-power/matter_em4.slcc
   - slc/component/matter-platform/low-power/matter_icd_checkin_sender.slcc
   - slc/component/matter-platform/low-power/matter_icd_core.slcc
-  - slc/component/matter-platform/low-power/matter_platform_low_power.slcc
+  - slc/component/matter-platform/low-power/matter_em2.slcc
   - slc/component/matter-platform/low-power/matter_subscription_persistence.slcc
   - slc/component/matter-platform/matter_custom_apptask.slcc
   - slc/component/matter-platform/matter_platform_mg.slcc

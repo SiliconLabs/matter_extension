@@ -33,6 +33,9 @@ source:
     condition: [matter_provision_flash]
   - path: third_party/matter_sdk/examples/platform/silabs/provision/ProvisionStorageCustom.cpp
     condition: [matter_provision_default]
+  - path: third_party/matter_sdk/examples/platform/silabs/provision/ProvisionStorageCustom.cpp
+    condition: [matter_provision_flash]
+    unless: [matter_services]
   - path: third_party/matter_sdk/examples/platform/silabs/provision/flash/ProvisionStorageCustom.cpp
     condition: [matter_provision_flash, matter_services]
   - path: third_party/matter_sdk/examples/platform/silabs/provision/ProvisionChannelEFR32BLE.cpp

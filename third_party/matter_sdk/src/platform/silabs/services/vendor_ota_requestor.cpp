@@ -29,28 +29,9 @@
 #include <platform/silabs/SilabsConfig.h>
 #include <protocols/interaction_model/StatusCode.h>
 
+#include <cassert>
 #include <cinttypes>
 #include <cstring>
-
-#if (SL_MATTER_GN_BUILD == 0)
-#include "sl_matter_https_ota_config.h"
-#endif // SL_MATTER_GN_BUILD
-
-#ifndef SL_MATTER_HTTPS_OTA_DEFAULT_URL
-#define SL_MATTER_HTTPS_OTA_DEFAULT_URL ""
-#endif
-#ifndef SL_MATTER_HTTP_TLS_HOSTNAME
-#define SL_MATTER_HTTP_TLS_HOSTNAME ""
-#endif
-#ifndef SL_MATTER_HTTP_TLS_CA_CERTIFICATE
-#define SL_MATTER_HTTP_TLS_CA_CERTIFICATE ""
-#endif
-#ifndef SL_MATTER_HTTP_CLIENT_USERNAME
-#define SL_MATTER_HTTP_CLIENT_USERNAME ""
-#endif
-#ifndef SL_MATTER_HTTP_CLIENT_PASSWORD
-#define SL_MATTER_HTTP_CLIENT_PASSWORD ""
-#endif
 
 using namespace chip::app::Clusters::OtaSoftwareUpdateRequestor;
 using chip::app::DataModel::Nullable;
@@ -67,8 +48,6 @@ VendorOTARequestor gVendorOTARequestor;
 
 constexpr CharSpan kHttpsScheme      = "https://"_span;
 constexpr uint16_t kDefaultHttpsPort = 443;
-
-constexpr char kHttpTlsCaCertificate[] = SL_MATTER_HTTP_TLS_CA_CERTIFICATE;
 
 CHIP_ERROR ParsePort(CharSpan digits, uint16_t & port)
 {
@@ -148,10 +127,7 @@ void VendorOTARequestor::Init(HttpsDownloader & httpsDownloader,
     mHttpsDownloader->SetHttpClient(&mHttpClient);
     mHttpsDownloader->SetUriComposer(this);
 
-    if (SL_MATTER_HTTPS_OTA_DEFAULT_URL[0] != '\0')
-    {
-        LogErrorOnFailure(SetPeriodicUrl(CharSpan::fromCharString(SL_MATTER_HTTPS_OTA_DEFAULT_URL)));
-    }
+    LoadPeriodicUrlFromStorage();
 
     if (DeviceLayer::ConnectivityMgr().IsWiFiStationConnected())
     {
@@ -218,15 +194,7 @@ CHIP_ERROR VendorOTARequestor::ComposeImageUri(CharSpan uri, MutableCharSpan & s
     VerifyOrReturnError(host.size() > 0 && host.size() < HttpsDownloader::kMaxHostLen, CHIP_ERROR_INVALID_ARGUMENT);
     ReturnErrorOnFailure(CopyCharSpanToMutableCharSpan(host, serverEndpoint));
 
-    // Optional compile-time SNI / Host override (e.g. URL uses IPv4, cert uses DNS name).
-    if (SL_MATTER_HTTP_TLS_HOSTNAME[0] != '\0')
-    {
-        ReturnErrorOnFailure(CopyCharSpanToMutableCharSpan(CharSpan::fromCharString(SL_MATTER_HTTP_TLS_HOSTNAME), tlsHostname));
-    }
-    else
-    {
-        ReturnErrorOnFailure(CopyCharSpanToMutableCharSpan(host, tlsHostname));
-    }
+    ReturnErrorOnFailure(CopyCharSpanToMutableCharSpan(host, tlsHostname));
 
     if (pathSpan.size() > 0)
     {
@@ -239,6 +207,33 @@ CHIP_ERROR VendorOTARequestor::ComposeImageUri(CharSpan uri, MutableCharSpan & s
     }
 
     return CHIP_NO_ERROR;
+}
+
+void VendorOTARequestor::LoadPeriodicUrlFromStorage()
+{
+    DeviceLayer::Silabs::Provision::CustomStorage storage;
+    char url[DeviceLayer::Silabs::Provision::kMaxOtaUrlSize + 1] = { 0 };
+    size_t size                                                  = 0;
+
+    CHIP_ERROR err =
+        storage.Get(DeviceLayer::Silabs::Provision::kHttpsOtaUrl, reinterpret_cast<uint8_t *>(url), sizeof(url) - 1, size);
+#if defined(SL_MATTER_ENABLE_HTTPS_OTA_DEFAULT_VALUES) && (SL_MATTER_ENABLE_HTTPS_OTA_DEFAULT_VALUES)
+    if (CHIP_ERROR_NOT_FOUND == err || CHIP_ERROR_UNKNOWN_RESOURCE_ID == err)
+    {
+        size = sizeof(kHttpsOtaDefaultUrl);
+        assert(sizeof(url) >= size);
+        memcpy(url, kHttpsOtaDefaultUrl, size);
+        err = CHIP_NO_ERROR;
+    }
+#endif // SL_MATTER_ENABLE_HTTPS_OTA_DEFAULT_VALUES
+    VerifyOrReturn(err == CHIP_NO_ERROR || err == CHIP_ERROR_NOT_FOUND || err == CHIP_ERROR_UNKNOWN_RESOURCE_ID,
+                   ChipLogError(SoftwareUpdate, "[HTTPS-OTA] failed to load periodic URL from storage: %" CHIP_ERROR_FORMAT,
+                                err.Format()));
+
+    if (err == CHIP_NO_ERROR && url[0] != '\0')
+    {
+        LogErrorOnFailure(SetPeriodicUrl(CharSpan::fromCharString(url)));
+    }
 }
 
 CHIP_ERROR VendorOTARequestor::EnsureHttpClientStarted()
@@ -265,20 +260,8 @@ CHIP_ERROR VendorOTARequestor::EnsureHttpClientStarted()
         }
     }
 
-    const char * user  = SL_MATTER_HTTP_CLIENT_USERNAME;
-    const char * pass  = SL_MATTER_HTTP_CLIENT_PASSWORD;
-    const size_t caLen = sizeof(kHttpTlsCaCertificate) - 1; // Exclude trailing NUL.
-
-    const HttpClientConfig config = {
-        .httpsEnable  = true,
-        .username     = (user[0] != '\0') ? user : nullptr,
-        .password     = (pass[0] != '\0') ? pass : nullptr,
-        .tlsCaCert    = (caLen > 0) ? reinterpret_cast<const uint8_t *>(kHttpTlsCaCertificate) : nullptr,
-        .tlsCaCertLen = caLen,
-    };
-
     mClientInitPending = true;
-    CHIP_ERROR err     = mHttpClient.Init(config, OnHttpClientInitDone, this);
+    CHIP_ERROR err     = mHttpClient.Init(OnHttpClientInitDone, this);
     if (err != CHIP_NO_ERROR)
     {
         mClientInitPending = false;

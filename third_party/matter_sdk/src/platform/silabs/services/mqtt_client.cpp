@@ -28,6 +28,7 @@ extern "C" {
 }
 #endif
 
+#include <lib/support/CHIPMem.h>
 #include <lib/support/CodeUtils.h>
 #include <lib/support/logging/CHIPLogging.h>
 
@@ -46,6 +47,12 @@ namespace {
 // MQTT 3.1.1 SUBACK return code: subscription refused by broker (not a named Paho enum).
 constexpr int kMqttSubackFailure = 0x80;
 
+// Empty string -> 0 (unused); otherwise include the trailing NUL for PEM parsers.
+size_t PemCredentialLen(const uint8_t * pem, size_t maxLen)
+{
+    const size_t len = strnlen(reinterpret_cast<const char *>(pem), maxLen);
+    return len == 0 ? 0 : len + 1; // +1 to include the trailing NUL
+}
 } // namespace
 
 CHIP_ERROR MqttClient::MapNetworkConnectStatus(int status)
@@ -158,6 +165,12 @@ bool MqttClient::HasQueuedMessages() const
 bool MqttClient::IsBusy() const
 {
     return HasQueuedMessages();
+}
+
+void MqttClient::SetConnectionStatusCallback(ConnectionStatusCallback callback, void * context)
+{
+    mConnectionStatusCallback        = callback;
+    mConnectionStatusCallbackContext = context;
 }
 
 void MqttClient::SetSubscriptionCallback(MqttSubscriptionCallback callback, void * context)
@@ -285,6 +298,27 @@ void MqttClient::FreeTlsContext()
     {
         free(mNetwork.tls);
         mNetwork.tls = nullptr;
+    }
+    if (mTlsCaCert != nullptr)
+    {
+        free(mTlsCaCert);
+        mTlsCaCert = nullptr;
+    }
+    if (mTlsClientCert != nullptr)
+    {
+        free(mTlsClientCert);
+        mTlsClientCert = nullptr;
+    }
+    if (mTlsClientKey != nullptr)
+    {
+        free(mTlsClientKey);
+        mTlsClientKey = nullptr;
+    }
+    if (mTlsHostname != nullptr)
+    {
+        free(mTlsHostname);
+        mTlsHostname          = nullptr;
+        mNetwork.tls_hostname = nullptr;
     }
 #endif // MQTT_USE_HOST_LWIP_TLS && MQTT_TLS_ENABLE
 }
@@ -429,18 +463,18 @@ uint32_t MqttClient::GetIdleYieldTimeoutMs()
 {
     // If the idle yield timeout is not set, use the default value of 1000 ms.
     // Though this is set in the constructor, it is possible to change the value later.
-    if (mConfig.idleYieldTimeoutMs == 0)
+    if (mIdleYieldTimeoutMs == 0)
     {
         ChipLogDetail(DeviceLayer, "[MQTT] idleYieldTimeoutMs is 0 (ignored); using default 1000 ms");
-        mConfig.idleYieldTimeoutMs = 1000;
+        mIdleYieldTimeoutMs = 1000;
     }
 
-    const uint32_t configuredMs = mConfig.idleYieldTimeoutMs;
+    const uint32_t configuredMs = mIdleYieldTimeoutMs;
 
     // MQTTYield timeout_ms must be <= keepAliveInterval * 1000 so PINGREQ can fire in time.
-    VerifyOrReturnValue(mConfig.keepAliveIntervalSec > 0, configuredMs);
+    VerifyOrReturnValue(mKeepAliveIntervalSec > 0, configuredMs);
 
-    const uint32_t keepAliveMs = static_cast<uint32_t>(mConfig.keepAliveIntervalSec) * 1000u;
+    const uint32_t keepAliveMs = static_cast<uint32_t>(mKeepAliveIntervalSec) * 1000u;
     return (configuredMs < keepAliveMs) ? configuredMs : keepAliveMs;
 }
 
@@ -457,6 +491,12 @@ void MqttClient::IdleYield()
         if (err != CHIP_NO_ERROR)
         {
             ChipLogError(DeviceLayer, "[MQTT] idle yield disconnect failed: %" CHIP_ERROR_FORMAT, err.Format());
+        }
+
+        if (mConnectionStatusCallback != nullptr)
+        {
+            // returning a timeout error since the idle yield failed
+            mConnectionStatusCallback(CHIP_ERROR_TIMEOUT, mConnectionStatusCallbackContext);
         }
     }
 }
@@ -498,7 +538,6 @@ CHIP_ERROR MqttClient::Stop()
 CHIP_ERROR MqttClient::ProcessInit()
 {
     VerifyOrReturnError(!mInitialized, CHIP_ERROR_INCORRECT_STATE);
-    VerifyOrReturnError(mConfig.clientId != nullptr, CHIP_ERROR_INVALID_ARGUMENT);
 
     memset(&mClient, 0, sizeof(mClient));
     memset(&mNetwork, 0, sizeof(mNetwork));
@@ -508,7 +547,7 @@ CHIP_ERROR MqttClient::ProcessInit()
     mNetwork.transport_type = MQTT_TRANSPORT_TCP;
     NetworkInit(&mNetwork);
 
-    MQTTClient(&mClient, &mNetwork, mConfig.commandTimeoutMs, mTxBuffer, MQTT_CLIENT_TX_BUFFER_SIZE, mRxBuffer,
+    MQTTClient(&mClient, &mNetwork, kDefaultCommandTimeoutMs, mTxBuffer, MQTT_CLIENT_TX_BUFFER_SIZE, mRxBuffer,
                MQTT_CLIENT_RX_BUFFER_SIZE);
 
     mInitialized  = true;
@@ -546,17 +585,31 @@ CHIP_ERROR MqttClient::ProcessConnect()
 {
     VerifyOrReturnError(mInitialized, CHIP_ERROR_INCORRECT_STATE);
     VerifyOrReturnError(!mConnected, CHIP_ERROR_INCORRECT_STATE);
-    VerifyOrReturnError(mBroker.brokerEndpoint != nullptr, CHIP_ERROR_INVALID_ARGUMENT);
-    VerifyOrReturnError(mBroker.brokerPort != 0, CHIP_ERROR_INVALID_ARGUMENT);
+
+    auto brokerPtr = Platform::MakeUnique<MqttBroker>();
+    auto configPtr = Platform::MakeUnique<MqttClientConfig>();
+    VerifyOrReturnError(brokerPtr != nullptr && configPtr != nullptr, CHIP_ERROR_NO_MEMORY);
+
+    MqttBroker & broker       = *brokerPtr;
+    MqttClientConfig & config = *configPtr;
+
+    // load default values from storage or compile time
+    ReturnErrorOnFailure(LoadConfigFromStorage(broker, config));
+
+    // delegate to the user to load user config
+    VerifyOrReturnError(LoadUserConfig(broker, config) == CHIP_NO_ERROR, CHIP_ERROR_INTERNAL);
+
+    VerifyOrReturnError(broker.brokerEndpoint[0] != '\0', CHIP_ERROR_INVALID_ARGUMENT);
+    VerifyOrReturnError(broker.brokerPort != 0, CHIP_ERROR_INVALID_ARGUMENT);
 
     sl_ip_address_t serverIp = { 0 };
     serverIp.type            = SL_IPV4; // Set the server IP address type to IPv4
 
     // brokerEndpoint may be an IPv4 literal or a hostname.
-    if (sl_net_inet_addr(mBroker.brokerEndpoint, reinterpret_cast<uint32_t *>(&serverIp.ip.v4.value)) == SL_STATUS_OK)
+    if (sl_net_inet_addr(broker.brokerEndpoint, reinterpret_cast<uint32_t *>(&serverIp.ip.v4.value)) == SL_STATUS_OK)
     {
         // if the broker endpoint is an IPv4 literal, use it directly
-        ChipLogDetail(DeviceLayer, "[MQTT] using broker IP %s", mBroker.brokerEndpoint);
+        ChipLogDetail(DeviceLayer, "[MQTT] using broker IP %s", broker.brokerEndpoint);
     }
     else
     {
@@ -565,56 +618,90 @@ CHIP_ERROR MqttClient::ProcessConnect()
         constexpr uint8_t kDnsInitialTimeoutSec = 5;
         constexpr uint8_t kDnsRetryCount        = 1;
 
-        const sl_status_t status = sl_net_dns_resolve_hostname_v2(mBroker.brokerEndpoint, kDnsInitialTimeoutSec, kDnsRetryCount,
+        const sl_status_t status = sl_net_dns_resolve_hostname_v2(broker.brokerEndpoint, kDnsInitialTimeoutSec, kDnsRetryCount,
                                                                   SL_NET_DNS_TYPE_IPV4, &serverIp);
         if (status != SL_STATUS_OK)
         {
-            ChipLogError(DeviceLayer, "[MQTT] DNS resolve failed for %s: 0x%" PRIx32, mBroker.brokerEndpoint,
+            ChipLogError(DeviceLayer, "[MQTT] DNS resolve failed for %s: 0x%" PRIx32, broker.brokerEndpoint,
                          static_cast<uint32_t>(status));
             return CHIP_ERROR_INTERNAL;
         }
 
-        ChipLogDetail(DeviceLayer, "[MQTT] resolved %s -> %u.%u.%u.%u", mBroker.brokerEndpoint, serverIp.ip.v4.bytes[0],
+        ChipLogDetail(DeviceLayer, "[MQTT] resolved %s -> %u.%u.%u.%u", broker.brokerEndpoint, serverIp.ip.v4.bytes[0],
                       serverIp.ip.v4.bytes[1], serverIp.ip.v4.bytes[2], serverIp.ip.v4.bytes[3]);
     }
 
-    ChipLogDetail(DeviceLayer, "[MQTT] connecting to broker %s port %u (TLS=%s)", mBroker.brokerEndpoint, mBroker.brokerPort,
-                  mConfig.useTls ? "yes" : "no");
+    ChipLogDetail(DeviceLayer, "[MQTT] connecting to broker %s port %u (TLS=%s)", broker.brokerEndpoint, broker.brokerPort,
+                  config.useTls ? "yes" : "no");
 
 #if MQTT_USE_HOST_LWIP_TLS && MQTT_TLS_ENABLE
-    if (mConfig.useTls)
+    if (config.useTls)
     {
         // if the TLS hostname is not set, use the broker endpoint
-        if (mBroker.tlsHostname == nullptr)
+        if (broker.tlsHostname[0] == '\0')
         {
-            mBroker.tlsHostname = mBroker.brokerEndpoint;
+            memcpy(broker.tlsHostname, broker.brokerEndpoint, sizeof(broker.tlsHostname));
         }
-        ChipLogDetail(DeviceLayer, "[MQTT] using TLS hostname %s", mBroker.tlsHostname);
+        ChipLogDetail(DeviceLayer, "[MQTT] using TLS hostname %s", broker.tlsHostname);
 
         FreeTlsContext();
         mNetwork.tls = static_cast<mqtt_tls_context_t *>(malloc(sizeof(mqtt_tls_context_t)));
         VerifyOrReturnError(mNetwork.tls != nullptr, CHIP_ERROR_NO_MEMORY);
         memset(mNetwork.tls, 0, sizeof(mqtt_tls_context_t));
 
-        if (mConfig.tlsCaCert != nullptr && mConfig.tlsCaCertLen > 0)
+        const size_t caCertLen = PemCredentialLen(config.tlsCaCert, sizeof(config.tlsCaCert));
+        if (caCertLen > 0)
         {
-            mNetwork.tls->cert_ctx.cacert     = const_cast<uint8_t *>(mConfig.tlsCaCert);
-            mNetwork.tls->cert_ctx.cacert_len = mConfig.tlsCaCertLen;
+            mTlsCaCert = static_cast<uint8_t *>(malloc(caCertLen));
+            if (mTlsCaCert == nullptr)
+            {
+                FreeTlsContext();
+                return CHIP_ERROR_NO_MEMORY;
+            }
+            memcpy(mTlsCaCert, config.tlsCaCert, caCertLen);
+            mNetwork.tls->cert_ctx.cacert     = mTlsCaCert;
+            mNetwork.tls->cert_ctx.cacert_len = caCertLen;
         }
 
-        if (mConfig.clientCert != nullptr && mConfig.clientCertLen > 0)
+        const size_t clientCertLen = PemCredentialLen(config.clientCert, sizeof(config.clientCert));
+        if (clientCertLen > 0)
         {
-            mNetwork.tls->cert_ctx.client_cert     = const_cast<uint8_t *>(mConfig.clientCert);
-            mNetwork.tls->cert_ctx.client_cert_len = mConfig.clientCertLen;
+            mTlsClientCert = static_cast<uint8_t *>(malloc(clientCertLen));
+            if (mTlsClientCert == nullptr)
+            {
+                FreeTlsContext();
+                return CHIP_ERROR_NO_MEMORY;
+            }
+            memcpy(mTlsClientCert, config.clientCert, clientCertLen);
+            mNetwork.tls->cert_ctx.client_cert     = mTlsClientCert;
+            mNetwork.tls->cert_ctx.client_cert_len = clientCertLen;
         }
 
-        if (mConfig.clientKey != nullptr && mConfig.clientKeyLen > 0)
+        const size_t clientKeyLen = PemCredentialLen(config.clientKey, sizeof(config.clientKey));
+        if (clientKeyLen > 0)
         {
-            mNetwork.tls->cert_ctx.client_key     = const_cast<uint8_t *>(mConfig.clientKey);
-            mNetwork.tls->cert_ctx.client_key_len = mConfig.clientKeyLen;
+            mTlsClientKey = static_cast<uint8_t *>(malloc(clientKeyLen));
+            if (mTlsClientKey == nullptr)
+            {
+                FreeTlsContext();
+                return CHIP_ERROR_NO_MEMORY;
+            }
+            memcpy(mTlsClientKey, config.clientKey, clientKeyLen);
+            mNetwork.tls->cert_ctx.client_key     = mTlsClientKey;
+            mNetwork.tls->cert_ctx.client_key_len = clientKeyLen;
         }
 
-        if (NetworkSetTlsHostname(&mNetwork, mBroker.tlsHostname) != 0)
+        const size_t hostnameLen = strnlen(broker.tlsHostname, sizeof(broker.tlsHostname) - 1);
+        mTlsHostname             = static_cast<char *>(malloc(hostnameLen + 1));
+        if (mTlsHostname == nullptr)
+        {
+            FreeTlsContext();
+            return CHIP_ERROR_NO_MEMORY;
+        }
+        memcpy(mTlsHostname, broker.tlsHostname, hostnameLen);
+        mTlsHostname[hostnameLen] = '\0';
+
+        if (NetworkSetTlsHostname(&mNetwork, mTlsHostname) != 0)
         {
             ChipLogError(DeviceLayer, "MQTT invalid TLS hostname");
             FreeTlsContext();
@@ -625,7 +712,7 @@ CHIP_ERROR MqttClient::ProcessConnect()
 
     const int netStatus =
         sl_paho_network_connect(&mNetwork, SL_PAHO_NETWORK_FLAG_IPV4, reinterpret_cast<char *>(serverIp.ip.v4.bytes),
-                                mBroker.brokerPort, mBroker.clientPort, mConfig.useTls);
+                                broker.brokerPort, broker.clientPort, config.useTls);
     if (netStatus != SUCCESS)
     {
         ChipLogError(DeviceLayer, "%s (%d)", GetNetworkErrorString(netStatus), netStatus);
@@ -636,17 +723,24 @@ CHIP_ERROR MqttClient::ProcessConnect()
     ChipLogDetail(DeviceLayer, "[MQTT] TCP/TLS connection established");
 
     MQTTPacket_connectData connectData = MQTTPacket_connectData_initializer;
-    connectData.willFlag               = mConfig.willEnable ? 1 : 0;
-    connectData.will.topicName.cstring = const_cast<char *>(mConfig.willTopic);
-    connectData.will.message.cstring   = const_cast<char *>(mConfig.willMessage);
-    connectData.will.qos               = ToPahoQos(mConfig.willQoS);
-    connectData.will.retained          = mConfig.willRetained ? 1 : 0;
-    connectData.MQTTVersion            = mConfig.mqttVersion;
-    connectData.clientID.cstring       = const_cast<char *>(mConfig.clientId);
-    connectData.username.cstring       = const_cast<char *>(mConfig.username);
-    connectData.password.cstring       = const_cast<char *>(mConfig.password);
-    connectData.keepAliveInterval      = mConfig.keepAliveIntervalSec;
-    connectData.cleansession           = mConfig.cleanSession ? 1 : 0;
+    connectData.willFlag               = config.willEnable ? 1 : 0;
+    connectData.will.topicName.cstring = const_cast<char *>(config.willTopic);
+    connectData.will.message.cstring   = const_cast<char *>(config.willMessage);
+    connectData.will.qos               = ToPahoQos(config.willQoS);
+    connectData.will.retained          = config.willRetained ? 1 : 0;
+    connectData.MQTTVersion            = config.mqttVersion;
+    connectData.clientID.cstring       = const_cast<char *>(config.clientId);
+    connectData.username.cstring       = (config.username[0] != '\0') ? config.username : nullptr;
+    connectData.password.cstring       = (config.password[0] != '\0') ? config.password : nullptr;
+    connectData.keepAliveInterval      = config.keepAliveIntervalSec;
+    connectData.cleansession           = config.cleanSession ? 1 : 0;
+
+    pubQoS                = config.pubQoS;
+    subQoS                = config.subQoS;
+    mIdleYieldTimeoutMs   = config.idleYieldTimeoutMs;
+    mKeepAliveIntervalSec = config.keepAliveIntervalSec;
+
+    mClient.command_timeout_ms = config.commandTimeoutMs;
 
     const int mqttStatus = MQTTConnect(&mClient, &connectData);
     if (mqttStatus != SUCCESS)
@@ -759,42 +853,16 @@ CHIP_ERROR MqttClient::ProcessYield(const ServiceMessage & message)
     return CHIP_NO_ERROR;
 }
 
-CHIP_ERROR MqttClient::SetConfig(const MqttClientConfig & config)
-{
-    VerifyOrReturnError(!mConnected, CHIP_ERROR_INCORRECT_STATE);
-    VerifyOrReturnError(config.clientId != nullptr, CHIP_ERROR_INVALID_ARGUMENT);
-
-    mConfig = config;
-    return CHIP_NO_ERROR;
-}
-
-CHIP_ERROR MqttClient::SetBroker(const MqttBroker & broker)
-{
-    VerifyOrReturnError(!mConnected, CHIP_ERROR_INCORRECT_STATE);
-    VerifyOrReturnError(broker.brokerEndpoint != nullptr, CHIP_ERROR_INVALID_ARGUMENT);
-    VerifyOrReturnError(broker.brokerPort != 0, CHIP_ERROR_INVALID_ARGUMENT);
-
-    mBroker = broker;
-    return CHIP_NO_ERROR;
-}
-
 CHIP_ERROR MqttClient::Init(MqttOperationCallback callback, void * context)
 {
     VerifyOrReturnError(IsRunning(), CHIP_ERROR_INCORRECT_STATE);
     VerifyOrReturnError(!mConnected, CHIP_ERROR_INCORRECT_STATE);
-    VerifyOrReturnError(mConfig.clientId != nullptr, CHIP_ERROR_INVALID_ARGUMENT);
 
     ServiceMessage message{};
     message.operation = Operation::Init;
     message.callback  = callback;
     message.context   = context;
     return PostMessage(message);
-}
-
-CHIP_ERROR MqttClient::Init(const MqttClientConfig & config, MqttOperationCallback callback, void * context)
-{
-    ReturnErrorOnFailure(SetConfig(config));
-    return Init(callback, context);
 }
 
 CHIP_ERROR MqttClient::Deinit(MqttOperationCallback callback, void * context)
@@ -820,20 +888,12 @@ CHIP_ERROR MqttClient::Connect(MqttOperationCallback callback, void * context)
 {
     VerifyOrReturnError(IsRunning(), CHIP_ERROR_INCORRECT_STATE);
     VerifyOrReturnError(!mConnected, CHIP_ERROR_INCORRECT_STATE);
-    VerifyOrReturnError(mBroker.brokerEndpoint != nullptr, CHIP_ERROR_INVALID_ARGUMENT);
-    VerifyOrReturnError(mBroker.brokerPort != 0, CHIP_ERROR_INVALID_ARGUMENT);
 
     ServiceMessage message{};
     message.operation = Operation::Connect;
     message.callback  = callback;
     message.context   = context;
     return PostMessage(message);
-}
-
-CHIP_ERROR MqttClient::Connect(const MqttBroker & broker, MqttOperationCallback callback, void * context)
-{
-    ReturnErrorOnFailure(SetBroker(broker));
-    return Connect(callback, context);
 }
 
 CHIP_ERROR MqttClient::Disconnect(MqttOperationCallback callback, void * context)
@@ -863,7 +923,7 @@ CHIP_ERROR MqttClient::Subscribe(const char * topic, MqttQoS qos, MqttOperationC
 
 CHIP_ERROR MqttClient::Subscribe(const char * topic, MqttOperationCallback callback, void * context)
 {
-    return Subscribe(topic, mConfig.subQoS, callback, context);
+    return Subscribe(topic, subQoS, callback, context);
 }
 
 CHIP_ERROR MqttClient::Unsubscribe(const char * topic, MqttOperationCallback callback, void * context)
@@ -898,7 +958,7 @@ CHIP_ERROR MqttClient::Publish(const char * topic, ByteSpan payload, MqttQoS qos
 
 CHIP_ERROR MqttClient::Publish(const char * topic, ByteSpan payload, bool retained, MqttOperationCallback callback, void * context)
 {
-    return Publish(topic, payload, mConfig.pubQoS, retained, callback, context);
+    return Publish(topic, payload, pubQoS, retained, callback, context);
 }
 
 CHIP_ERROR MqttClient::Yield(uint32_t timeoutMs, MqttOperationCallback callback, void * context)
@@ -929,14 +989,154 @@ CHIP_ERROR MqttClient::ScheduleWork(MqttWorkFn fn, const void * data, size_t len
     VerifyOrReturnError(len <= kWorkDataSize, CHIP_ERROR_BUFFER_TOO_SMALL);
 
     ServiceMessage message{};
-    message.operation    = Operation::Work;
-    message.workFn       = fn;
-    message.workDataLen    = len;
+    message.operation   = Operation::Work;
+    message.workFn      = fn;
+    message.workDataLen = len;
     if (len > 0 && data != nullptr)
     {
         memcpy(message.workData, data, len);
     }
     return PostMessage(message);
+}
+
+CHIP_ERROR MqttClient::LoadConfigFromStorage(MqttBroker & broker, MqttClientConfig & config)
+{
+    Provision::CustomStorage storage;
+    CHIP_ERROR err = CHIP_NO_ERROR;
+    size_t size    = 0;
+
+    // load default values from compile time
+
+#if defined(SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES) && (SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES)
+    broker.clientPort = kMqttClientPort;
+
+    size = strnlen(kMqttTlsHostname, sizeof(kMqttTlsHostname));
+    memcpy(broker.tlsHostname, kMqttTlsHostname, size);
+#endif // SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES
+
+    // load default values from storage or fallback to compile time values
+
+    uint8_t tlsEnabled = 1;
+    err                = storage.Get(Provision::kMqttTlsEnabled, tlsEnabled);
+#if defined(SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES) && (SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES)
+    if (CHIP_ERROR_NOT_FOUND == err || CHIP_ERROR_UNKNOWN_RESOURCE_ID == err)
+    {
+        tlsEnabled = kMqttTlsEnabled ? 1 : 0;
+        err        = CHIP_NO_ERROR;
+    }
+#endif // SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES
+    VerifyOrReturnError(
+        err == CHIP_NO_ERROR || err == CHIP_ERROR_NOT_FOUND || err == CHIP_ERROR_UNKNOWN_RESOURCE_ID, err,
+        ChipLogError(DeviceLayer, "[MQTT] failed to load TLS enabled from storage: %" CHIP_ERROR_FORMAT, err.Format()));
+    if (err == CHIP_NO_ERROR)
+    {
+        config.useTls = (tlsEnabled != 0);
+    }
+
+    err = storage.Get(Provision::kMqttClientId, reinterpret_cast<uint8_t *>(config.clientId), sizeof(config.clientId) - 1, size);
+#if defined(SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES) && (SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES)
+    if (CHIP_ERROR_NOT_FOUND == err || CHIP_ERROR_UNKNOWN_RESOURCE_ID == err)
+    {
+        size = strnlen(kMqttClientId, sizeof(kMqttClientId));
+        memcpy(config.clientId, kMqttClientId, size);
+        err = CHIP_NO_ERROR;
+    }
+#endif // SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES
+    VerifyOrReturnError(
+        err == CHIP_NO_ERROR || err == CHIP_ERROR_NOT_FOUND || err == CHIP_ERROR_UNKNOWN_RESOURCE_ID, err,
+        ChipLogError(DeviceLayer, "[MQTT] failed to load client ID from storage: %" CHIP_ERROR_FORMAT, err.Format()));
+
+    err = storage.Get(Provision::kMqttUsername, reinterpret_cast<uint8_t *>(config.username), sizeof(config.username) - 1, size);
+#if defined(SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES) && (SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES)
+    if (CHIP_ERROR_NOT_FOUND == err || CHIP_ERROR_UNKNOWN_RESOURCE_ID == err)
+    {
+        size = strnlen(kMqttUsername, sizeof(kMqttUsername));
+        memcpy(config.username, kMqttUsername, size);
+        err = CHIP_NO_ERROR;
+    }
+#endif // SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES
+    VerifyOrReturnError(
+        err == CHIP_NO_ERROR || err == CHIP_ERROR_NOT_FOUND || err == CHIP_ERROR_UNKNOWN_RESOURCE_ID, err,
+        ChipLogError(DeviceLayer, "[MQTT] failed to load username from storage: %" CHIP_ERROR_FORMAT, err.Format()));
+
+    err = storage.Get(Provision::kMqttPassword, reinterpret_cast<uint8_t *>(config.password), sizeof(config.password) - 1, size);
+#if defined(SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES) && (SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES)
+    if (CHIP_ERROR_NOT_FOUND == err || CHIP_ERROR_UNKNOWN_RESOURCE_ID == err)
+    {
+        size = strnlen(kMqttPassword, sizeof(kMqttPassword));
+        memcpy(config.password, kMqttPassword, size);
+        err = CHIP_NO_ERROR;
+    }
+#endif // SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES
+    VerifyOrReturnError(
+        err == CHIP_NO_ERROR || err == CHIP_ERROR_NOT_FOUND || err == CHIP_ERROR_UNKNOWN_RESOURCE_ID, err,
+        ChipLogError(DeviceLayer, "[MQTT] failed to load password from storage: %" CHIP_ERROR_FORMAT, err.Format()));
+
+    err = storage.Get(Provision::kMqttRootCa, config.tlsCaCert, sizeof(config.tlsCaCert) - 1, size);
+#if defined(SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES) && (SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES)
+    if (CHIP_ERROR_NOT_FOUND == err || CHIP_ERROR_UNKNOWN_RESOURCE_ID == err)
+    {
+        size = strnlen(kMqttTlsCaCertificate, sizeof(kMqttTlsCaCertificate));
+        memcpy(config.tlsCaCert, kMqttTlsCaCertificate, size);
+        err = CHIP_NO_ERROR;
+    }
+#endif // SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES
+    VerifyOrReturnError(err == CHIP_NO_ERROR || err == CHIP_ERROR_NOT_FOUND || err == CHIP_ERROR_UNKNOWN_RESOURCE_ID, err,
+                        ChipLogError(DeviceLayer, "[MQTT] failed to load root CA from storage: %" CHIP_ERROR_FORMAT, err.Format()));
+
+    err = storage.Get(Provision::kMqttClientCert, config.clientCert, sizeof(config.clientCert) - 1, size);
+#if defined(SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES) && (SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES)
+    if (CHIP_ERROR_NOT_FOUND == err || CHIP_ERROR_UNKNOWN_RESOURCE_ID == err)
+    {
+        size = strnlen(kMqttTlsClientCertificate, sizeof(kMqttTlsClientCertificate));
+        memcpy(config.clientCert, kMqttTlsClientCertificate, size);
+        err = CHIP_NO_ERROR;
+    }
+#endif // SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES
+    VerifyOrReturnError(
+        err == CHIP_NO_ERROR || err == CHIP_ERROR_NOT_FOUND || err == CHIP_ERROR_UNKNOWN_RESOURCE_ID, err,
+        ChipLogError(DeviceLayer, "[MQTT] failed to load client cert from storage: %" CHIP_ERROR_FORMAT, err.Format()));
+
+    err = storage.Get(Provision::kMqttClientKey, config.clientKey, sizeof(config.clientKey) - 1, size);
+#if defined(SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES) && (SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES)
+    if (CHIP_ERROR_NOT_FOUND == err || CHIP_ERROR_UNKNOWN_RESOURCE_ID == err)
+    {
+        size = strnlen(kMqttTlsClientKey, sizeof(kMqttTlsClientKey));
+        memcpy(config.clientKey, kMqttTlsClientKey, size);
+        err = CHIP_NO_ERROR;
+    }
+#endif // SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES
+    VerifyOrReturnError(
+        err == CHIP_NO_ERROR || err == CHIP_ERROR_NOT_FOUND || err == CHIP_ERROR_UNKNOWN_RESOURCE_ID, err,
+        ChipLogError(DeviceLayer, "[MQTT] failed to load client key from storage: %" CHIP_ERROR_FORMAT, err.Format()));
+
+    err = storage.Get(Provision::kMqttServerAddress, reinterpret_cast<uint8_t *>(broker.brokerEndpoint),
+                      sizeof(broker.brokerEndpoint) - 1, size);
+#if defined(SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES) && (SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES)
+    if (CHIP_ERROR_NOT_FOUND == err || CHIP_ERROR_UNKNOWN_RESOURCE_ID == err)
+    {
+        size = strnlen(kMqttBrokerEndpoint, sizeof(kMqttBrokerEndpoint));
+        memcpy(broker.brokerEndpoint, kMqttBrokerEndpoint, size);
+        err = CHIP_NO_ERROR;
+    }
+#endif // SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES
+    VerifyOrReturnError(
+        err == CHIP_NO_ERROR || err == CHIP_ERROR_NOT_FOUND || err == CHIP_ERROR_UNKNOWN_RESOURCE_ID, err,
+        ChipLogError(DeviceLayer, "[MQTT] failed to load server address from storage: %" CHIP_ERROR_FORMAT, err.Format()));
+
+    err = storage.Get(Provision::kMqttServerPort, broker.brokerPort);
+#if defined(SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES) && (SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES)
+    if (CHIP_ERROR_NOT_FOUND == err || CHIP_ERROR_UNKNOWN_RESOURCE_ID == err)
+    {
+        broker.brokerPort = kMqttBrokerPort;
+        err               = CHIP_NO_ERROR;
+    }
+#endif // SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES
+    VerifyOrReturnError(
+        err == CHIP_NO_ERROR || err == CHIP_ERROR_NOT_FOUND || err == CHIP_ERROR_UNKNOWN_RESOURCE_ID, err,
+        ChipLogError(DeviceLayer, "[MQTT] failed to load server port from storage: %" CHIP_ERROR_FORMAT, err.Format()));
+
+    return CHIP_NO_ERROR;
 }
 
 } // namespace Silabs

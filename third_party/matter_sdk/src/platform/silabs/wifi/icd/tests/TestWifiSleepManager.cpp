@@ -331,12 +331,23 @@ TEST_F(TestWifiSleepManager, TestLitIdleModeSelectsLITDisconnectWhenCallbackAllo
     EXPECT_EQ(WifiSleepManager::GetInstance().VerifyAndTransitionToLowPowerMode(WifiSleepManager::PowerEvent::kIdleMode),
               CHIP_NO_ERROR);
 
+    // Disconnect is asynchronous: power save must not be applied while the STA is still up.
     EXPECT_TRUE(mMock.WasConfigureLITDisconnectCalled());
+    EXPECT_TRUE(mMock.WasStartLitPrecheckTimerCalled());
+    EXPECT_FALSE(mMock.WasConfigureBroadcastFilterCalled());
+    EXPECT_FALSE(mMock.WasConfigurePowerSaveCalled());
+
+    // Simulate disconnect completion: platform re-enters with kGenericEvent once the STA is down.
+    mMock.SetIsStationConnected(false);
+    EXPECT_EQ(WifiSleepManager::GetInstance().VerifyAndTransitionToLowPowerMode(WifiSleepManager::PowerEvent::kGenericEvent),
+              CHIP_NO_ERROR);
+
+    EXPECT_TRUE(mMock.WasConfigureLITDisconnectCalled());
+    EXPECT_FALSE(mMock.WasStartLitPrecheckTimerCalled());
     EXPECT_TRUE(mMock.WasConfigureBroadcastFilterCalled());
     EXPECT_FALSE(mMock.WasBroadcastFilterEnabled());
     EXPECT_EQ(mMock.GetLastPowerSaveConfiguration(), PowerSaveInterface::PowerSaveConfiguration::kDeepSleep);
     EXPECT_TRUE(mMock.WasConfigurePowerSaveCalled());
-    EXPECT_TRUE(mMock.WasStartLitPrecheckTimerCalled());
 }
 
 TEST_F(TestWifiSleepManager, TestLitIdleModeDefersDisconnectWhileConnecting)
@@ -411,6 +422,11 @@ TEST_F(TestWifiSleepManager, TestLitIdleModePreservedAcrossHighPerformanceCycle)
     EXPECT_EQ(WifiSleepManager::GetInstance().VerifyAndTransitionToLowPowerMode(WifiSleepManager::PowerEvent::kIdleMode),
               CHIP_NO_ERROR);
     EXPECT_TRUE(mMock.WasConfigureLITDisconnectCalled());
+
+    // Simulate disconnect completion.
+    mMock.SetIsStationConnected(false);
+    EXPECT_EQ(WifiSleepManager::GetInstance().VerifyAndTransitionToLowPowerMode(WifiSleepManager::PowerEvent::kGenericEvent),
+              CHIP_NO_ERROR);
     EXPECT_EQ(mMock.GetLastPowerSaveConfiguration(), PowerSaveInterface::PowerSaveConfiguration::kDeepSleep);
 
     // HP request/remove uses kGenericEvent; that must not flip mActiveMode to true.

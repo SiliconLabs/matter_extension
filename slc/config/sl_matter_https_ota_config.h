@@ -22,6 +22,10 @@
 
 // <<< Use Configuration Wizard in Context Menu >>>
 
+// <q SL_MATTER_ENABLE_HTTPS_OTA_DEFAULT_VALUES> Enable HTTPS OTA default values
+// <i> Default: 0
+#define SL_MATTER_ENABLE_HTTPS_OTA_DEFAULT_VALUES 0
+
 // <o SL_MATTER_HTTPS_OTA_PERIODIC_TIMEOUT> HTTPS vendor OTA periodic check timeout
 // <i> How often VendorOTARequestorDriver runs the periodic HTTPS OTA check
 // <i> Default: same as OTA_PERIODIC_TIMEOUT

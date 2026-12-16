@@ -30,8 +30,11 @@ extern "C" {
 }
 #endif
 
+#include <lib/support/CHIPMem.h>
 #include <lib/support/CodeUtils.h>
 #include <lib/support/logging/CHIPLogging.h>
+
+#include <cassert>
 
 #include <cinttypes>
 #include <cstdio>
@@ -251,29 +254,88 @@ void HttpClient::HandleNwpResponse()
     CompleteOperation(result);
 }
 
-CHIP_ERROR HttpClient::Init(const HttpClientConfig & config, HttpOperationCallback callback, void * context)
+CHIP_ERROR HttpClient::Init(HttpOperationCallback callback, void * context)
 {
     VerifyOrReturnError(!mInitialized, CHIP_ERROR_INCORRECT_STATE);
-    mConfig = config;
     return QueueOperation(Operation::Init, callback, context);
+}
+
+CHIP_ERROR HttpClient::LoadCredentialFromStorage(HttpClientConfig & config)
+{
+    Provision::CustomStorage storage;
+    CHIP_ERROR err = CHIP_NO_ERROR;
+    size_t size    = 0;
+
+    err = storage.Get(Provision::kHttpsUsername, reinterpret_cast<uint8_t *>(config.username), sizeof(config.username) - 1, size);
+#if defined(SL_MATTER_ENABLE_HTTPS_OTA_DEFAULT_VALUES) && (SL_MATTER_ENABLE_HTTPS_OTA_DEFAULT_VALUES)
+    if (CHIP_ERROR_NOT_FOUND == err || CHIP_ERROR_UNKNOWN_RESOURCE_ID == err)
+    {
+        size = strnlen(kHttpClientUsername, sizeof(kHttpClientUsername));
+        memcpy(config.username, kHttpClientUsername, size);
+        err = CHIP_NO_ERROR;
+    }
+#endif // SL_MATTER_ENABLE_HTTPS_OTA_DEFAULT_VALUES
+    VerifyOrReturnError(err == CHIP_NO_ERROR || err == CHIP_ERROR_NOT_FOUND || err == CHIP_ERROR_UNKNOWN_RESOURCE_ID, err,
+                        ChipLogError(DeviceLayer, "[HTTPS] failed to load username from storage: %" CHIP_ERROR_FORMAT,
+                                     err.Format()));
+
+    err = storage.Get(Provision::kHttpsPassword, reinterpret_cast<uint8_t *>(config.password), sizeof(config.password) - 1, size);
+#if defined(SL_MATTER_ENABLE_HTTPS_OTA_DEFAULT_VALUES) && (SL_MATTER_ENABLE_HTTPS_OTA_DEFAULT_VALUES)
+    if (CHIP_ERROR_NOT_FOUND == err || CHIP_ERROR_UNKNOWN_RESOURCE_ID == err)
+    {
+        size = strnlen(kHttpClientPassword, sizeof(kHttpClientPassword));
+        memcpy(config.password, kHttpClientPassword, size);
+        err = CHIP_NO_ERROR;
+    }
+#endif // SL_MATTER_ENABLE_HTTPS_OTA_DEFAULT_VALUES
+    VerifyOrReturnError(err == CHIP_NO_ERROR || err == CHIP_ERROR_NOT_FOUND || err == CHIP_ERROR_UNKNOWN_RESOURCE_ID, err,
+                        ChipLogError(DeviceLayer, "[HTTPS] failed to load password from storage: %" CHIP_ERROR_FORMAT,
+                                     err.Format()));
+
+    size = 0;
+    err  = storage.Get(Provision::kHttpsRootCa, config.tlsCaCert, sizeof(config.tlsCaCert) - 1, size);
+#if defined(SL_MATTER_ENABLE_HTTPS_OTA_DEFAULT_VALUES) && (SL_MATTER_ENABLE_HTTPS_OTA_DEFAULT_VALUES)
+    if (CHIP_ERROR_NOT_FOUND == err || CHIP_ERROR_UNKNOWN_RESOURCE_ID == err)
+    {
+        size = sizeof(kHttpTlsCaCertificate) - 1;
+        memcpy(config.tlsCaCert, kHttpTlsCaCertificate, size);
+        err = CHIP_NO_ERROR;
+    }
+#endif // SL_MATTER_ENABLE_HTTPS_OTA_DEFAULT_VALUES
+    VerifyOrReturnError(err == CHIP_NO_ERROR || err == CHIP_ERROR_NOT_FOUND || err == CHIP_ERROR_UNKNOWN_RESOURCE_ID, err,
+                        ChipLogError(DeviceLayer, "[HTTPS] failed to load root CA from storage: %" CHIP_ERROR_FORMAT,
+                                     err.Format()));
+    if (err == CHIP_NO_ERROR)
+    {
+        config.tlsCaCertLen = strnlen(reinterpret_cast<const char *>(config.tlsCaCert), size);
+    }
+
+    return CHIP_NO_ERROR;
 }
 
 CHIP_ERROR HttpClient::ProcessInit()
 {
     VerifyOrReturnError(!mInitialized, CHIP_ERROR_INCORRECT_STATE);
 
-    if ((mConfig.tlsCaCert != nullptr) && (mConfig.tlsCaCertLen > 0) && !sNwpCaLoaded)
+    auto configPtr = Platform::MakeUnique<HttpClientConfig>();
+    VerifyOrReturnError(configPtr != nullptr, CHIP_ERROR_NO_MEMORY);
+    HttpClientConfig & config = *configPtr;
+
+    ReturnErrorOnFailure(LoadCredentialFromStorage(config));
+    VerifyOrReturnError(LoadUserCredential(config) == CHIP_NO_ERROR, CHIP_ERROR_INTERNAL);
+
+    if ((config.tlsCaCertLen > 0) && !sNwpCaLoaded)
     {
         sl_status_t status =
-            sl_net_set_credential(static_cast<sl_net_credential_id_t>(SL_NET_TLS_SERVER_CREDENTIAL_ID(mConfig.certificateIndex)),
-                                  SL_NET_SIGNING_CERTIFICATE, mConfig.tlsCaCert, mConfig.tlsCaCertLen);
+            sl_net_set_credential(static_cast<sl_net_credential_id_t>(SL_NET_TLS_SERVER_CREDENTIAL_ID(config.certificateIndex)),
+                                  SL_NET_SIGNING_CERTIFICATE, config.tlsCaCert, config.tlsCaCertLen);
         if (status != SL_STATUS_OK)
         {
             ChipLogError(DeviceLayer, "[HTTPS] TLS CA load failed: 0x%lx", static_cast<unsigned long>(status));
             return MapStatus(status);
         }
         sNwpCaLoaded = true;
-        ChipLogProgress(DeviceLayer, "[HTTPS] TLS CA loaded at index: %u", mConfig.certificateIndex);
+        ChipLogDetail(DeviceLayer, "[HTTPS] TLS CA loaded at index: %u", config.certificateIndex);
     }
 
     // Empty user/pass still must be registered or init returns SL_STATUS_NOT_FOUND.
@@ -281,8 +343,8 @@ CHIP_ERROR HttpClient::ProcessInit()
         // Max credential length is 139 bytes, as per sl_http_client_credentials_t.
         const size_t kMaxCredentialLength = 139;
 
-        const char * username         = (mConfig.username != nullptr) ? mConfig.username : "";
-        const char * password         = (mConfig.password != nullptr) ? mConfig.password : "";
+        const char * username         = config.username;
+        const char * password         = config.password;
         const uint16_t usernameLength = static_cast<uint16_t>(strnlen(username, kMaxCredentialLength));
         const uint16_t passwordLength = static_cast<uint16_t>(strnlen(password, kMaxCredentialLength));
         const uint32_t credentialSize = sizeof(sl_http_client_credentials_t) + usernameLength + passwordLength;
@@ -309,9 +371,9 @@ CHIP_ERROR HttpClient::ProcessInit()
     clientConfiguration.network_interface              = SL_NET_WIFI_CLIENT_INTERFACE;
     clientConfiguration.ip_version                     = SL_IPV4;
     clientConfiguration.http_version                   = SL_HTTP_V_1_1;
-    clientConfiguration.https_enable                   = mConfig.httpsEnable;
-    clientConfiguration.tls_version                    = SL_TLS_V_1_2;
-    clientConfiguration.certificate_index              = mConfig.certificateIndex;
+    clientConfiguration.https_enable                   = config.httpsEnable;
+    clientConfiguration.tls_version                    = SL_TLS_V_1_3;
+    clientConfiguration.certificate_index              = config.certificateIndex;
 
     sl_status_t status = sl_http_client_init(&clientConfiguration, &mClientHandle);
     if (status != SL_STATUS_OK)
@@ -550,8 +612,7 @@ sl_status_t HttpClient::GetResponseCallback(const sl_http_client_t * client, sl_
                 // Optional streaming flush: deliver this chunk, then reuse the buffer.
                 if (self->mGetDataCallback != nullptr)
                 {
-                    const CHIP_ERROR dataErr =
-                        self->mGetDataCallback(ByteSpan(dest, copyLen), self->mUserCallbackContext);
+                    const CHIP_ERROR dataErr = self->mGetDataCallback(ByteSpan(dest, copyLen), self->mUserCallbackContext);
                     if (dataErr != CHIP_NO_ERROR)
                     {
                         ChipLogError(DeviceLayer, "[HTTPS] GET data callback failed: %" CHIP_ERROR_FORMAT, dataErr.Format());
@@ -693,10 +754,17 @@ CHIP_ERROR HttpClient::ResolveServerEndpoint()
         ChipLogDetail(DeviceLayer, "[HTTP] resolved %s -> %s", mPendingHost.serverEndpoint, mResolvedServerIp);
     }
 
-    if (mPendingHost.tlsHostname == nullptr)
+#if defined(SL_MATTER_ENABLE_HTTPS_OTA_DEFAULT_VALUES) && (SL_MATTER_ENABLE_HTTPS_OTA_DEFAULT_VALUES)
+    if (kHttpTlsHostname[0] != '\0')
     {
-        mPendingHost.tlsHostname = mPendingHost.serverEndpoint;
+        mPendingHost.tlsHostname = kHttpTlsHostname;
     }
+    else
+#endif // SL_MATTER_ENABLE_HTTPS_OTA_DEFAULT_VALUES
+        if (mPendingHost.tlsHostname == nullptr || mPendingHost.tlsHostname[0] == '\0')
+        {
+            mPendingHost.tlsHostname = mPendingHost.serverEndpoint;
+        }
 
     return CHIP_NO_ERROR;
 }

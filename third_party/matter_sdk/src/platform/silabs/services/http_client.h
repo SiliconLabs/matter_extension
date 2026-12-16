@@ -35,6 +35,16 @@ extern "C" {
 }
 #endif
 
+#if (SL_MATTER_GN_BUILD == 0)
+#include "sl_matter_https_ota_config.h"
+#endif // SL_MATTER_GN_BUILD
+
+#ifndef SL_MATTER_HTTP_TLS_HOSTNAME
+#define SL_MATTER_HTTP_TLS_HOSTNAME ""
+#endif
+
+#include <provision/flash/ProvisionStorageCustom.h>
+
 namespace chip {
 namespace DeviceLayer {
 namespace Silabs {
@@ -49,12 +59,12 @@ struct HttpClientConfig
 {
     uint8_t certificateIndex = SL_HTTPS_CLIENT_DEFAULT_CERTIFICATE_INDEX; ///< NWP TLS / HTTPS certificate index.
     bool httpsEnable         = true;                                      ///< true = HTTPS, false = plain HTTP.
-    const char * username    = nullptr; ///< Optional HTTP basic-auth username; nullptr skips auth.
-    const char * password    = nullptr; ///< Optional HTTP basic-auth password; nullptr skips auth.
+    char username[Provision::kMaxHttpsUsernameSize + 1] = { 0 };          ///< Optional HTTP basic-auth username.
+    char password[Provision::kMaxHttpsPasswordSize + 1] = { 0 };          ///< Optional HTTP basic-auth password.
 
-    /** PEM bytes for sl_net_set_credential(SL_NET_SIGNING_CERTIFICATE). nullptr = skip CA load. */
-    const uint8_t * tlsCaCert = nullptr;
-    size_t tlsCaCertLen       = 0; ///< Byte length of @p tlsCaCert (exclude trailing NUL for string PEMs).
+    /** PEM bytes for sl_net_set_credential(SL_NET_SIGNING_CERTIFICATE). Empty = skip CA load. */
+    uint8_t tlsCaCert[Provision::kMaxBinarySize + 1] = { 0 };
+    size_t tlsCaCertLen                              = 0; ///< Byte length of @p tlsCaCert (exclude trailing NUL for string PEMs).
 };
 
 /**
@@ -119,7 +129,9 @@ public:
     /**
      * @brief Queue NWP HTTP client initialization on the service thread.
      *
-     * @param[in] config  Client configuration including optional CA PEM and credentials.
+     * Credentials and CA certificate are loaded from Provision storage (with optional compile-time
+     * defaults) and may be overridden via @ref LoadUserCredential.
+     *
      * @param[in] callback Completion callback; may be nullptr.
      * @param[in] context  Passed to @p callback.
      *
@@ -127,7 +139,16 @@ public:
      * @retval CHIP_ERROR_BUSY            Another operation is in progress.
      * @retval CHIP_ERROR_INCORRECT_STATE Service is not running or client is initialized.
      */
-    CHIP_ERROR Init(const HttpClientConfig & config, HttpOperationCallback callback, void * context = nullptr);
+    CHIP_ERROR Init(HttpOperationCallback callback, void * context = nullptr);
+
+    /**
+     * @brief Override or supplement HTTP client credentials and TLS CA config before NWP init.
+     *
+     * @p defaultConfig is pre-populated from Provision storage (or compile-time defaults if enabled).
+     *
+     * @return CHIP_NO_ERROR on success, otherwise an error to abort initialization.
+     */
+    virtual CHIP_ERROR LoadUserCredential(HttpClientConfig & defaultConfig) { return CHIP_NO_ERROR; }
 
     /**
      * @brief Queue NWP HTTP client deinitialization on the service thread.
@@ -407,9 +428,10 @@ private:
      */
     void SignalResponse();
 
+    CHIP_ERROR LoadCredentialFromStorage(HttpClientConfig & config);
+
     sl_http_client_t mClientHandle = 0;
 
-    HttpClientConfig mConfig{};
     void * mThreadId   = nullptr; // osThreadId_t
     void * mEventFlags = nullptr; // osEventFlagsId_t
 
@@ -447,6 +469,19 @@ private:
 
     /** Client owning the request registered with the NWP; used when a callback carries no context. */
     static HttpClient * sActiveClient;
+
+#if defined(SL_MATTER_ENABLE_HTTPS_OTA_DEFAULT_VALUES) && (SL_MATTER_ENABLE_HTTPS_OTA_DEFAULT_VALUES)
+    static constexpr char kHttpTlsHostname[]      = SL_MATTER_HTTP_TLS_HOSTNAME;
+    static constexpr char kHttpTlsCaCertificate[] = SL_MATTER_HTTP_TLS_CA_CERTIFICATE;
+    static constexpr char kHttpClientUsername[]   = SL_MATTER_HTTP_CLIENT_USERNAME;
+    static constexpr char kHttpClientPassword[]   = SL_MATTER_HTTP_CLIENT_PASSWORD;
+
+    // check for overflow
+    static_assert(sizeof(kHttpTlsHostname) <= Provision::kMaxServerAddressSize, "kHttpTlsHostname overflow");
+    static_assert(sizeof(kHttpTlsCaCertificate) <= Provision::kMaxBinarySize, "kHttpTlsCaCertificate overflow");
+    static_assert(sizeof(kHttpClientUsername) <= Provision::kMaxHttpsUsernameSize, "kHttpClientUsername overflow");
+    static_assert(sizeof(kHttpClientPassword) <= Provision::kMaxHttpsPasswordSize, "kHttpClientPassword overflow");
+#endif // SL_MATTER_ENABLE_HTTPS_OTA_DEFAULT_VALUES
 };
 
 } // namespace Silabs

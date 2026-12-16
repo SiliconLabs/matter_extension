@@ -190,7 +190,8 @@ void ReportWorkHandler(const uint8_t * data, size_t len)
 // Matter thread: read attribute, then hand a ReportWork blob to the MQTT service thread.
 CHIP_ERROR EnqueueReport(const chip::app::ConcreteAttributePath & path)
 {
-    VerifyOrReturnError(sClient != nullptr && sClient->IsConnected(), CHIP_ERROR_INCORRECT_STATE);
+    VerifyOrReturnError(sClient != nullptr, CHIP_ERROR_INCORRECT_STATE);
+    VerifyOrReturnError(sClient->IsConnected(), CHIP_ERROR_NOT_CONNECTED);
     VerifyOrReturnError(sConfig.reader != nullptr && sConfig.filterRegistry != nullptr, CHIP_ERROR_INCORRECT_STATE);
 
     const MatterMqttClusterFilter * clusterFilter = sConfig.filterRegistry->FindByClusterId(path.mClusterId);
@@ -305,7 +306,7 @@ bool OnInboundMessage(chip::CharSpan topic, chip::ByteSpan payload)
     return true;
 }
 
-// Subscribe to matter/v1/{deviceId}/ep/+/cluster/+/cmd/+
+// Subscribe to matterv1/{nodeId}/+/+/cmd/+
 void SubscribeCommands()
 {
     DeviceMqttProfile * profile = sConfig.profile;
@@ -392,7 +393,8 @@ void NotifyReportableAttributeChange(const chip::app::ConcreteAttributePath & pa
     VerifyOrReturn(profile->IsAttributeAllowed(path.mClusterId, path.mAttributeId));
     MATTER_MQTT_LOG_DETAIL("attribute change ep=%" PRIu16 " attr=" ChipLogFormatMEI, path.mEndpointId,
                            ChipLogValueMEI(path.mAttributeId));
-    if (EnqueueReport(path) != CHIP_NO_ERROR)
+    CHIP_ERROR err = EnqueueReport(path);
+    if (err != CHIP_NO_ERROR && err != CHIP_ERROR_NOT_CONNECTED)
     {
         MATTER_MQTT_LOG_ERROR("attribute change report dropped ep=%" PRIu16 " attr=" ChipLogFormatMEI, path.mEndpointId,
                               ChipLogValueMEI(path.mAttributeId));

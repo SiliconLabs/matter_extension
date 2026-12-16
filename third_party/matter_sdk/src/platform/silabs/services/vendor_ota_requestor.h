@@ -25,7 +25,13 @@
 
 #include <app/clusters/ota-requestor/DefaultOTARequestorStorage.h>
 #include <app/clusters/ota-requestor/OTARequestorInterface.h>
+#include <lib/support/CHIPMem.h>
 #include <platform/silabs/multi-ota/OTAMultiImageProcessorImpl.h>
+#include <provision/flash/ProvisionStorageCustom.h>
+
+#if (SL_MATTER_GN_BUILD == 0)
+#include "sl_matter_https_ota_config.h"
+#endif // SL_MATTER_GN_BUILD
 
 namespace chip {
 
@@ -35,9 +41,7 @@ namespace chip {
  * Owns the NWP HttpClient and parses https:// URLs for the downloader.
  * Requires multi-image OTA (OTAMultiImageProcessorImpl).
  */
-class VendorOTARequestor : public OTARequestorInterface,
-                           public HttpsDownloader::StateDelegate,
-                           public HttpsDownloader::UriComposer
+class VendorOTARequestor : public OTARequestorInterface, public HttpsDownloader::StateDelegate, public HttpsDownloader::UriComposer
 {
 public:
     enum class LastResultReason : uint8_t
@@ -117,6 +121,12 @@ private:
     /** Start + Init owned HttpClient once; no-op when ready or Init already queued. */
     CHIP_ERROR EnsureHttpClientStarted();
     static void OnHttpClientInitDone(CHIP_ERROR result, void * context);
+
+#if defined(SL_MATTER_ENABLE_HTTPS_OTA_DEFAULT_VALUES) && (SL_MATTER_ENABLE_HTTPS_OTA_DEFAULT_VALUES)
+    static constexpr char kHttpsOtaDefaultUrl[] = SL_MATTER_HTTPS_OTA_DEFAULT_URL;
+#endif // SL_MATTER_ENABLE_HTTPS_OTA_DEFAULT_VALUES
+
+    void LoadPeriodicUrlFromStorage();
 
     HttpsDownloader * mHttpsDownloader                                          = nullptr;
     DeviceLayer::Silabs::MultiOTA::OTAMultiImageProcessorImpl * mImageProcessor = nullptr;

@@ -44,6 +44,10 @@
 #endif // defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1) && defined(SL_CATALOG_SIMPLE_BUTTON_BTN0_PRESENT)
 #ifdef SL_CATALOG_WATCHDOG_MANAGER_PRESENT
 #include <sl_watchdog_manager.h>
+#if defined(SL_CATALOG_POWER_MANAGER_PRESENT)
+#include "sl_hal_wdog.h"
+#include "sli_watchdog_manager.h"
+#endif // defined(SL_CATALOG_POWER_MANAGER_PRESENT)
 #endif // SL_CATALOG_WATCHDOG_MANAGER_PRESENT
 
 #if defined(PW_RPC_ENABLED) && PW_RPC_ENABLED
@@ -538,15 +542,43 @@ CHIP_ERROR SilabsMatterConfig::InitMatter(const char * appName)
     return CHIP_NO_ERROR;
 }
 
-#if defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1)
-extern "C" void sl_matter_em4_cancel(void)
-{
-    sMatterEm4Pending = false;
-}
-#endif // defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1)
 // ================================================================================
 // FreeRTOS Callbacks
 // ================================================================================
+
+#if defined(SL_CATALOG_WATCHDOG_MANAGER_PRESENT) && defined(SL_CATALOG_POWER_MANAGER_PRESENT)
+// [SL-TEMP]: In some cases, Watchdog can starve if the device remains in the idle task for long periods of time,
+// If frequent IRQ cause a EM2 to EM0 transition without a task context switch.
+// The following implementation of sl_matter_watchdog_pre_sleep and sl_matter_watchdog_post_sleep is a temporary solution to disable
+// the watchdog during sleep. The two functions are called from the FreeRTOS sleep hooks (directly, or through the EM4 hooks below).
+namespace {
+
+bool sWatchdogDisabledForSleep = false;
+} // namespace
+
+extern "C" void sl_matter_watchdog_pre_sleep(void)
+{
+    // Use the correct watchdog instance based on the watchdog count and on the clock selector.
+#if defined(WDOG_PRESENT) && (WDOG_COUNT > 1) && (defined(_CMU_WDOG1CLKCTRL_MASK) || !defined(_CMU_WDOG0CLKCTRL_MASK))
+    WDOG_TypeDef * const sWatchdog = WDOG1;
+#else
+    WDOG_TypeDef * const sWatchdog = WDOG0;
+#endif
+    // Leave a watchdog disabled elsewhere (e.g. during OTA image verification) untouched.
+    if (sl_hal_wdog_is_enabled(sWatchdog) && sli_watchdog_manager_hal_disable() == SL_STATUS_OK)
+    {
+        sWatchdogDisabledForSleep = true;
+    }
+}
+
+extern "C" void sl_matter_watchdog_post_sleep(void)
+{
+    VerifyOrReturn(sWatchdogDisabledForSleep);
+    sWatchdogDisabledForSleep = false;
+    (void) sli_watchdog_manager_hal_enable();
+    sli_watchdog_manager_platform_feed();
+}
+#endif // defined(SL_CATALOG_WATCHDOG_MANAGER_PRESENT) && defined(SL_CATALOG_POWER_MANAGER_PRESENT)
 
 #ifdef SL_CATALOG_WATCHDOG_MANAGER_PRESENT
 void sl_watchdog_manager_user_idle_hook(void)
@@ -561,8 +593,16 @@ extern "C" void vApplicationIdleHook(void)
 #endif // ((defined(SLI_SI91X_MCU_INTERFACE) && SLI_SI91X_MCU_INTERFACE) && CHIP_CONFIG_ENABLE_ICD_SERVER)
 }
 
-#if CHIP_CONFIG_ENABLE_ICD_SERVER
 #if defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1)
+extern "C" void sl_matter_em4_cancel(void)
+{
+#if defined(SL_CATALOG_WATCHDOG_MANAGER_PRESENT)
+    sl_matter_watchdog_post_sleep();
+#endif // defined(SL_CATALOG_WATCHDOG_MANAGER_PRESENT)
+    sMatterEm4Pending = false;
+}
+
+#if CHIP_CONFIG_ENABLE_ICD_SERVER
 
 #ifndef SL_MATTER_EM4_THRESHOLD_PERCENTAGE
 #define SL_MATTER_EM4_THRESHOLD_PERCENTAGE 90
@@ -585,6 +625,9 @@ extern "C" void sl_matter_em4_check(uint32_t expected_idle_time_ms)
             sMatterEm4Pending  = true;
         }
     }
+#if defined(SL_CATALOG_WATCHDOG_MANAGER_PRESENT)
+    sl_matter_watchdog_pre_sleep();
+#endif // defined(SL_CATALOG_WATCHDOG_MANAGER_PRESENT)
 }
-#endif // defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1)
 #endif // CHIP_CONFIG_ENABLE_ICD_SERVER
+#endif // defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1)

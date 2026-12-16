@@ -68,8 +68,10 @@ class Upgrade:
             self.app.slc_path, "upgrade", "-p", self.reference_project_file,
             "--sdk-package-path", SimplicitySDKpath,
             "--sdk-package-path", MatterExtensionPath,
-            "--sdk-package-path", WiseconnectPath,
+            "--sdk-package-path", WiseconnectPath, "--verified"
         ]
+        str_upgrade_cmd = " ".join(upgrade_cmd)
+        logging.info(f"Running upgrade command: {str_upgrade_cmd}")
         subprocess.run(upgrade_cmd)
         logging.info(f"Project {self.reference_project_file} upgraded")
 

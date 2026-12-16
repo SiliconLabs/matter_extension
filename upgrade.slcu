@@ -384,6 +384,18 @@ upgrade:
           Migrate existing persistent subscription configuration to the matter_subscription_persistence component.
         add:
            - id: matter_subscription_persistence
+      - trigger: matter_platform_low_power
+        description: >
+          Renaming the matter_platform_low_power to matter_em2
+        remove:
+          - matter_platform_low_power
+        add:
+          - id: matter_em2
+      - trigger: matter_rail_lib_multiprotocol_sixg301
+        description: >
+          Remove the matter_rail_lib_multiprotocol_sixg301 hotfix. The fix is now in RAIL.
+        remove:
+           - id: matter_rail_lib_multiprotocol_sixg301
     configuration:
       - name: CHIP_CONFIG_PERSIST_SUBSCRIPTIONS
         replacement: CHIP_CONFIG_PERSIST_SUBSCRIPTIONS

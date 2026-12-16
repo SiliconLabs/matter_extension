@@ -24,6 +24,8 @@
 #include <cstdint>
 #include <lib/core/CHIPError.h>
 
+#include <provision/flash/ProvisionStorageCustom.h>
+
 /**
  * @brief Matter app façade over Silabs MqttClient (static API, no instance).
  *
@@ -54,6 +56,7 @@ private:
     static void OnInitDone(CHIP_ERROR result, void * context);
     static void OnConnectDone(CHIP_ERROR result, void * context);
     static void OnDisconnectDone(CHIP_ERROR result, void * context);
+    static void OnConnectionStatusChange(CHIP_ERROR error, void * context);
     static void RetryConnectHandler(void * argument);
 
     static chip::DeviceLayer::Silabs::MqttClient sMqttClient;

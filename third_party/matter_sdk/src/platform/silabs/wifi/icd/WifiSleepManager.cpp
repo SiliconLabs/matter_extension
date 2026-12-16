@@ -228,16 +228,20 @@ CHIP_ERROR WifiSleepManager::ConfigureLITDisconnect()
 
     // Platform skips sl_net_down when already down (avoids 0x10021 + fake kSuccess disconnect).
     ReturnLogErrorOnFailure(mPowerSaveInterface->ConfigureLITDisconnect());
-    ReturnLogErrorOnFailure(mPowerSaveInterface->ConfigureBroadcastFilter(false));
-    ReturnLogErrorOnFailure(mPowerSaveInterface->ConfigurePowerSave(PowerSaveInterface::PowerSaveConfiguration::kDeepSleep, 0));
 
-    // Only arm the precheck-in timer when we actually tore the STA down.
-    // A failed join via kGenericEvent re-enters here while already disconnected;
-    // restarting would reset the full idle delay and can miss the next check-in.
     if (wasConnected)
     {
+        // Disconnect is asynchronous and its completion flushes pending Wi-Fi/BT commands
+        // (SL_STATUS_WIFI_CONNECTION_LOST). Power save is applied when the platform re-enters
+        // here after the STA is down.
+        // Only arm the precheck-in timer when we actually tore the STA down; restarting it on
+        // re-entry would reset the full idle delay and can miss the next check-in.
         mPowerSaveInterface->StartLitPrecheckInReconnectTimer();
+        return CHIP_NO_ERROR;
     }
+
+    ReturnLogErrorOnFailure(mPowerSaveInterface->ConfigureBroadcastFilter(false));
+    ReturnLogErrorOnFailure(mPowerSaveInterface->ConfigurePowerSave(PowerSaveInterface::PowerSaveConfiguration::kDeepSleep, 0));
     return CHIP_NO_ERROR;
 }
 

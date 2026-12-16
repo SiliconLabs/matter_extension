@@ -25,7 +25,8 @@ import argparse
 # Directories to exclude from copying
 exclude_root_directories = [
     'matter_extension/out',
-    'matter_extension/slc/tools'
+    'matter_extension/slc/tools',
+    'matter_extension/packages',
 ]
 
 # Files at the source root to exclude from copying.

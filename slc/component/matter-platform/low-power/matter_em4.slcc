@@ -15,3 +15,12 @@ define:
     value: "1"
 requires:
   - name: matter_icd
+conflicts:
+  - name: matter_shell
+  - name: matter_thread_cli
+  - name: matter_default_lcd_config
+  - name: matter_qr_code
+  - name: matter_lcd
+  - name: matter_lcd_917SOC
+  - name: matter_log_uart
+  - name: matter_uart

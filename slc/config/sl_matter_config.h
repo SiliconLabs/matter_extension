@@ -68,6 +68,11 @@
 // <i> Maximum number of Key-Value Store (KVS) entries for persistent storage
 #define KVS_MAX_ENTRIES 511
 
+// <o SL_MATTER_KVS_CLEANUP_TASK_SIZE> KVS Cleanup Task Size
+// <i> Default: 1536
+// <i> Stack size for the KVS cleanup task
+#define SL_MATTER_KVS_CLEANUP_TASK_SIZE 1536
+
 // <q CHIP_CONFIG_SYNCHRONOUS_REPORTS_ENABLED> Synchronous Reports
 // <i> Default: 0
 #define CHIP_CONFIG_SYNCHRONOUS_REPORTS_ENABLED 0

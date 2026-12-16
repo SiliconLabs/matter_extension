@@ -515,6 +515,7 @@ bool InteractionModelEngine::SubjectHasActiveSubscription(FabricIndex aFabricInd
     bool isActive = false;
     mReadHandlers.ForEachActiveObject([aFabricIndex, subjectID, &isActive](ReadHandler * handler) {
         VerifyOrReturnValue(handler->IsType(ReadHandler::InteractionType::Subscribe), Loop::Continue);
+        VerifyOrReturnValue(handler->GetSession() != nullptr, Loop::Continue);
 
         Access::SubjectDescriptor subject = handler->GetSubjectDescriptor();
         VerifyOrReturnValue(subject.fabricIndex == aFabricIndex, Loop::Continue);
@@ -570,6 +571,7 @@ bool InteractionModelEngine::FabricHasAtLeastOneActiveSubscription(FabricIndex a
     bool hasActiveSubscription = false;
     mReadHandlers.ForEachActiveObject([aFabricIndex, &hasActiveSubscription](ReadHandler * handler) {
         VerifyOrReturnValue(handler->IsType(ReadHandler::InteractionType::Subscribe), Loop::Continue);
+        VerifyOrReturnValue(handler->GetSession() != nullptr, Loop::Continue);
 
         Access::SubjectDescriptor subject = handler->GetSubjectDescriptor();
         VerifyOrReturnValue(subject.fabricIndex == aFabricIndex, Loop::Continue);

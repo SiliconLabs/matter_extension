@@ -3,6 +3,10 @@
 
 // <<< Use Configuration Wizard in Context Menu >>>
 
+// <q SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES> Enable MQTT bridge default values
+// <i> Default: 0
+#define SL_MATTER_ENABLE_MQTT_BRIDGE_DEFAULT_VALUES 0
+
 // <s.128 SL_MATTER_MQTT_BROKER_ENDPOINT> MQTT endpoint
 // <i> DNS name or IPv4 of the MQTT broker, e.g. "192.168.1.139" or "example.com"
 // <i> Default: ""

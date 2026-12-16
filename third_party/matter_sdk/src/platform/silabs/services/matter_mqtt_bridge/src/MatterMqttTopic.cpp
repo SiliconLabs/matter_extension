@@ -26,7 +26,8 @@
 
 namespace {
 
-constexpr char kTopicPrefix[] = "matter/v1/";
+constexpr char kTopicPrefix[]   = "matterv1/";
+constexpr char kCmdSegment[]    = "/cmd/";
 constexpr char kHexUpper[]      = "0123456789ABCDEF";
 
 /** Uppercase hex without 0x or leading zeros */
@@ -57,21 +58,6 @@ CHIP_ERROR FormatTopicHexU64(uint64_t value, char * out, size_t outLen)
     }
     out[digitCount] = '\0';
     return CHIP_NO_ERROR;
-}
-
-const char * FindSegment(const char * start, const char * end, const char * label)
-{
-    const size_t labelLen = strlen(label);
-    const char * pos      = start;
-    while (pos < end)
-    {
-        if (static_cast<size_t>(end - pos) >= labelLen && memcmp(pos, label, labelLen) == 0)
-        {
-            return pos + labelLen;
-        }
-        ++pos;
-    }
-    return nullptr;
 }
 
 bool HexNibbleValue(char c, uint8_t & nibble)
@@ -135,7 +121,7 @@ CHIP_ERROR ParseTopicHexEndpoint(const char * begin, const char * end, chip::End
 namespace MatterMqttBridge {
 namespace MatterMqttTopic {
 
-// Outbound attribute report: matter/v1/{nodeId}/ep/{ep}/cluster/{clusterId}/attr/{attributeId}
+// Outbound attribute report: matterv1/{nodeId}/{epId}/{clusterId}/attr/{attributeId}
 CHIP_ERROR BuildAttributeTopic(chip::NodeId deviceNodeId, chip::EndpointId ep, chip::ClusterId clusterId,
                                chip::AttributeId attributeId, char * out, size_t outLen)
 {
@@ -152,19 +138,13 @@ CHIP_ERROR BuildAttributeTopic(chip::NodeId deviceNodeId, chip::EndpointId ep, c
     ReturnErrorOnFailure(FormatTopicHexU64(static_cast<uint64_t>(attributeId), attrHex, sizeof(attrHex)));
 
     chip::StringBuilderBase topic(out, outLen);
-    topic.Add(kTopicPrefix)
-         .Add(deviceHex)
-         .Add("/ep/")
-         .Add(epHex)
-         .Add("/cluster/")
-         .Add(clusterHex)
-         .Add("/attr/")
-         .Add(attrHex);
+    topic.Add(kTopicPrefix).Add(deviceHex).Add("/").Add(epHex).Add("/").Add(clusterHex).Add("/attr/").Add(attrHex);
     VerifyOrReturnError(topic.Fit(), CHIP_ERROR_BUFFER_TOO_SMALL);
     return CHIP_NO_ERROR;
 }
 
-// Inbound command subscription filter: matter/v1/{nodeId}/ep/+/cluster/+/cmd/+
+// Inbound command subscription filter: matterv1/{nodeId}/{epId}/{clusterId}/cmd/{commandId}
+// use '+' as wildcard for epId and clusterId and commandId
 CHIP_ERROR BuildCommandSubscriptionTopic(chip::NodeId deviceNodeId, char * out, size_t outLen)
 {
     VerifyOrReturnError(out != nullptr && outLen > 0, CHIP_ERROR_INVALID_ARGUMENT);
@@ -173,14 +153,12 @@ CHIP_ERROR BuildCommandSubscriptionTopic(chip::NodeId deviceNodeId, char * out, 
     ReturnErrorOnFailure(FormatTopicHexU64(static_cast<uint64_t>(deviceNodeId), deviceHex, sizeof(deviceHex)));
 
     chip::StringBuilderBase topic(out, outLen);
-    topic.Add(kTopicPrefix)
-         .Add(deviceHex)
-         .Add("/ep/+/cluster/+/cmd/+");
+    topic.Add(kTopicPrefix).Add(deviceHex).Add("/+/+/cmd/+");
     VerifyOrReturnError(topic.Fit(), CHIP_ERROR_BUFFER_TOO_SMALL);
     return CHIP_NO_ERROR;
 }
 
-// Inbound command topic: matter/v1/{nodeId}/ep/{hex}/cluster/{hex}/cmd/{hex}; @p topic may be non-null-terminated.
+// Inbound command topic: matterv1/{nodeId}/{epId}/{clusterId}/cmd/{commandId}; @p topic may be non-null-terminated.
 CHIP_ERROR ParseCommandTopic(chip::CharSpan topic, ParsedCommandTopic & out)
 {
     VerifyOrReturnError(!topic.empty() && topic.size() < MATTER_MQTT_MAX_TOPIC_LEN, CHIP_ERROR_INVALID_ARGUMENT);
@@ -200,20 +178,20 @@ CHIP_ERROR ParseCommandTopic(chip::CharSpan topic, ParsedCommandTopic & out)
     VerifyOrReturnError(afterDevice != nullptr, CHIP_ERROR_INVALID_ARGUMENT);
     ReturnErrorOnFailure(ParseTopicHexU64(begin, afterDevice, out.nodeId));
 
-    const char * epKey = FindSegment(afterDevice, end, "/ep/");
-    VerifyOrReturnError(epKey != nullptr, CHIP_ERROR_INVALID_ARGUMENT);
+    const char * epKey   = afterDevice + 1;
     const char * afterEp = static_cast<const char *>(memchr(epKey, '/', static_cast<size_t>(end - epKey)));
     VerifyOrReturnError(afterEp != nullptr, CHIP_ERROR_INVALID_ARGUMENT);
     ReturnErrorOnFailure(ParseTopicHexEndpoint(epKey, afterEp, out.endpoint));
 
-    const char * clusterKey = FindSegment(afterEp, end, "/cluster/");
-    VerifyOrReturnError(clusterKey != nullptr, CHIP_ERROR_INVALID_ARGUMENT);
+    const char * clusterKey   = afterEp + 1;
     const char * afterCluster = static_cast<const char *>(memchr(clusterKey, '/', static_cast<size_t>(end - clusterKey)));
     VerifyOrReturnError(afterCluster != nullptr, CHIP_ERROR_INVALID_ARGUMENT);
     ReturnErrorOnFailure(ParseTopicHexU32(clusterKey, afterCluster, out.clusterId));
 
-    const char * cmdKey = FindSegment(afterCluster, end, "/cmd/");
-    VerifyOrReturnError(cmdKey != nullptr, CHIP_ERROR_INVALID_ARGUMENT);
+    constexpr size_t kCmdSegmentLen = sizeof(kCmdSegment) - 1;
+    VerifyOrReturnError(static_cast<size_t>(end - afterCluster) >= kCmdSegmentLen, CHIP_ERROR_INVALID_ARGUMENT);
+    VerifyOrReturnError(memcmp(afterCluster, kCmdSegment, kCmdSegmentLen) == 0, CHIP_ERROR_INVALID_ARGUMENT);
+    const char * cmdKey = afterCluster + kCmdSegmentLen;
     ReturnErrorOnFailure(ParseTopicHexU32(cmdKey, end, out.commandId));
 
     return CHIP_NO_ERROR;

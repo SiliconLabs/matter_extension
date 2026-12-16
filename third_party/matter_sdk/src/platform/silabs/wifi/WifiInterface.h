@@ -402,10 +402,26 @@ protected:
         return chip::app::Clusters::NetworkCommissioning::NetworkCommissioningStatusEnum::kUnknownError;
     }
 
+public:
+#if CHIP_CONFIG_ENABLE_ICD_SERVER && defined(CHIP_CONFIG_ENABLE_ICD_LIT) && (CHIP_CONFIG_ENABLE_ICD_LIT == 1)
+    bool IsLitSleepDisconnect() const { return mLitSleepDisconnect; }
+#else
+    bool IsLitSleepDisconnect() const { return false; }
+#endif
+
+protected:
+#if CHIP_CONFIG_ENABLE_ICD_SERVER && defined(CHIP_CONFIG_ENABLE_ICD_LIT) && (CHIP_CONFIG_ENABLE_ICD_LIT == 1)
+    void ClearLitSleepDisconnect() { mLitSleepDisconnect = false; }
+#else
+    void ClearLitSleepDisconnect() {}
+#endif
     bool mHasNotifiedIPv6 = false;
 #if CHIP_DEVICE_CONFIG_ENABLE_IPV4
     bool mHasNotifiedIPv4 = false;
 #endif // CHIP_DEVICE_CONFIG_ENABLE_IPV4
+#if CHIP_CONFIG_ENABLE_ICD_SERVER && defined(CHIP_CONFIG_ENABLE_ICD_LIT) && (CHIP_CONFIG_ENABLE_ICD_LIT == 1)
+    bool mLitSleepDisconnect = false;
+#endif
     uint32_t mLastDisconnectionReason = 0;
 };
 

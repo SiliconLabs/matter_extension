@@ -4,7 +4,7 @@ description: >
   Support for Check-in Protocol. Used to maintain a known relationship in case subscriptions with clients are lost.
   This is a mandatory feature on LIT ICD devices.
 package: matter
-category: Platform|Low-power
+category: Matter|Platform|Low-power
 quality: production
 metadata:
   sbom:
