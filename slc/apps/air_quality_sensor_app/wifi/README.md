@@ -31,20 +31,20 @@ starting point for building production products on the Silicon Labs platform.
 
 ### HW Requirements
 
-For a full list of hardware requirements, see [Matter Hardware Requirements](https://docs.silabs.com/matter/2.9.2/matter-overview/#hardware-requirements) documentation.
+For a full list of hardware requirements, see [Matter Hardware Requirements](https://docs.silabs.com/matter/2.10.0/matter-overview/#hardware-requirements) documentation.
 
 ### SW Requirements
 
-For a full list of software requirements, see [Matter Software Requirements](https://docs.silabs.com/matter/2.9.2/matter-overview/#software-requirements) documentation.
+For a full list of software requirements, see [Matter Software Requirements](https://docs.silabs.com/matter/2.10.0/matter-overview/#software-requirements) documentation.
 
 ## Steps to Run Demo
 
 ### Configuration and Setup
 
 This sample app works out of the box with no additional configuration required. To customize the device, see the
-[Custom Matter Device Development](https://docs.silabs.com/matter/2.9.2/matter-references/custom-matter-device#custom-matter-device-development) guide.
+[Custom Matter Device Development](https://docs.silabs.com/matter/2.10.0/matter-references/custom-matter-device#custom-matter-device-development) guide.
 
-**Region code (SiWx917 Wi-Fi):** For Wi-Fi configurations, the region code can be set in this [file](https://github.com/SiliconLabsSoftware/matter_sdk/blob/v2.9.2/src/platform/silabs/wifi/SiWx/WifiInterfaceImpl.cpp). The available region codes can be found [here](https://github.com/SiliconLabs/wiseconnect/blob/v4.1.2-content-for-docs/components/protocol/wifi/inc/sl_wifi_constants.h#L739).
+**Region code (SiWx917 Wi-Fi):** For Wi-Fi configurations, the region code can be set in this [file](https://github.com/SiliconLabsSoftware/matter_sdk/blob/v2.10.0/src/platform/silabs/wifi/SiWx/WifiInterfaceImpl.cpp). The available region codes can be found [here](https://github.com/SiliconLabs/wiseconnect/blob/v4.2.0-content-for-docs/components/protocol/wifi/inc/sl_wifi_constants.h#L739).
 
 ### Steps for Execution
 
@@ -55,7 +55,7 @@ This sample app works out of the box with no additional configuration required. 
 
    **chip-tool (standalone or pre-built):** The pre-built chip-tool instance ships
    with the Matter Hub image. More information on using the Matter Hub is in the
-   [Silicon Labs Matter Hub Documentation](https://docs.silabs.com/matter/2.9.2/matter-thread/raspi-img).
+   [Silicon Labs Matter Hub Documentation](https://docs.silabs.com/matter/2.10.0/matter-thread/raspi-img).
    ```shell
    chip-tool pairing ble-wifi 1 <SSID> <PSK> 20202021 3840
    ```
@@ -77,8 +77,10 @@ This sample app works out of the box with no additional configuration required. 
 
 4. Control the device:
    ```shell
-   chip-tool onoff on 1 1
-   chip-tool onoff off 1 1
+   chip-tool airquality read air-quality 1 1
+   chip-tool temperaturemeasurement read measured-value 1 1
+   chip-tool relativehumiditymeasurement read measured-value 1 1
+   chip-tool carbonmonoxideconcentrationmeasurement read measured-value 1 1
    ```
 
 **Button and LED reference:**
@@ -87,17 +89,14 @@ This sample app works out of the box with no additional configuration required. 
 |---------|-------------------|-----------------------------------------------------------------|
 | BTN0    | Press and release | Start/restart BLE advertisement, print QR code URL to RTT logs |
 | BTN0    | Hold 6 s          | Initiate factory reset (release within 6 s to cancel)           |
-| BTN1    | Press and release | Toggle light state on/off                                       |
 | LED 0   | Short flash on    | Unprovisioned, waiting for commissioning                        |
 | LED 0   | Rapid even flash  | BLE connected, commissioning in progress                        |
 | LED 0   | Short flash off   | Provisioned, no full service connectivity                       |
 | LED 0   | Solid on          | Fully provisioned with service connectivity                     |
-| LED 1   | Solid on         | Light is on                                                     |
-| LED 1   | Off              | Light is off                                                    |
 
 ## Extending Base App Implementation
 
-See [Extending Base App Implementation](https://docs.silabs.com/matter/2.9.2/matter-api-reference#extending-base-app-implementation)
+See [Extending Base App Implementation](https://docs.silabs.com/matter/2.10.0/matter-api-reference#extending-base-app-implementation)
 for how to customize application behavior using `CustomerAppTask` and CRTP `*Impl()` hooks.
 
 Per-example override API references: `autogen/AppTaskImpl.h`, `autogen/AppTask.cpp`.
@@ -122,8 +121,8 @@ Per-example override API references: `autogen/AppTaskImpl.h`, `autogen/AppTask.c
 
 ## Resources
 
-- [Silicon Labs Matter over Wi-Fi Documentation](https://docs.silabs.com/matter/2.9.2/matter-wifi)
-- [Matter Hub Setup](https://docs.silabs.com/matter/2.9.2/matter-thread/raspi-img)
+- [Silicon Labs Matter over Wi-Fi Documentation](https://docs.silabs.com/matter/2.10.0/matter-wifi)
+- [Matter Hub Setup](https://docs.silabs.com/matter/2.10.0/matter-thread/raspi-img)
 - [chip-tool README](https://github.com/project-chip/connectedhomeip/blob/master/examples/chip-tool/README.md)
 
 ## Report Bugs & Get Support

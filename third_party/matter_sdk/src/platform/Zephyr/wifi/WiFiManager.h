@@ -189,6 +189,8 @@ public:
     const WiFiNetwork & GetWantedNetwork() const { return mWantedNetwork; }
     CHIP_ERROR GetNetworkStatistics(NetworkStatistics & stats) const;
     void AbortConnectionRecovery();
+    // Stop join retries and drop the current join target (used on failsafe revert).
+    void ClearConnectionTarget();
     CHIP_ERROR SetLowPowerMode(bool onoff);
     void SetLastDisconnectReason(uint16_t reason);
     uint16_t GetLastDisconnectReason();
@@ -230,16 +232,13 @@ private:
     static void SendRouterSolicitation(System::Layer * layer, void * param);
     static void IPv6AddressChangeHandler(const void * data);
 
-    // Connection Recovery feature
-    // This feature allows re-scanning and re-connecting the connection to the known network after
-    // a reboot or when a connection is lost. The following attempts will occur with increasing interval.
-    // The connection recovery interval starts from kConnectionRecoveryMinIntervalMs and is doubled
-    // with each occurrence until reaching kConnectionRecoveryMaxIntervalMs.
-    // When the connection recovery interval reaches the maximum value the randomized kConnectionRecoveryJitterMs
-    // from the range [-jitter, +jitter] is added to the value to avoid the periodicity.
-    // To avoid frequent recovery attempts when the signal to an access point is poor quality
-    // The connection recovery interval will be cleared after the defined delay in kConnectionRecoveryDelayToReset.
+    // On join failure, re-scan/re-connect mWantedNetwork with exponential backoff until
+    // Disconnect()/ClearConnectionTarget() clears mAutoRetry.
+    // Interval starts at kConnectionRecoveryMinIntervalMs and doubles until
+    // kConnectionRecoveryMaxIntervalMs; thereafter each wait is max ± jitter
+    // (kConnectionRecoveryJitterMs) to avoid synchronized retries across devices.
     static void Recover(System::Layer * layer, void * param);
+    void ScheduleJoinRetry();
     void ResetRecoveryTime();
     System::Clock::Milliseconds32 CalculateNextRecoveryTime();
 
@@ -248,6 +247,7 @@ private:
     ConnectionHandling mHandling{};
     wifi_scan_params mScanParams{};
     char mScanSsidBuffer[DeviceLayer::Internal::kMaxWiFiSSIDLength + 1] = { 0 };
+    size_t mScanSsidLen{ 0 };
     wifi_iface_state mWiFiState;
     wifi_iface_state mCachedWiFiState;
     net_mgmt_event_callback mWiFiMgmtClbk{};
@@ -260,7 +260,8 @@ private:
     bool mSsidFound{ false };
     uint32_t mConnectionRecoveryCounter{ 0 };
     uint32_t mConnectionRecoveryTimeMs{ kConnectionRecoveryMinIntervalMs };
-    bool mApplicationDisconnectRequested{ false };
+    // Join-fail retries stay armed until NetworkCommissioning (or app) calls Disconnect().
+    bool mAutoRetry{ true };
     uint16_t mLastDisconnectedReason;
 
     static const Map<wifi_iface_state, StationStatus, 10> sStatusMap;

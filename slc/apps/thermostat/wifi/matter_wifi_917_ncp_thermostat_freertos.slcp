@@ -7,10 +7,10 @@ package: matter
 
 sdk_extension:
   - id: matter
-    version: "2.9.2"
+    version: "2.10.0"
     vendor: silabs
   - id: wiseconnect3_sdk
-    version: "4.1.2"
+    version: "4.2.0"
     vendor: silabs
 
 component:
@@ -20,6 +20,7 @@ component:
   - id: matter_leds
 
   - id: matter
+  - id: matter_subscription_persistence
   - id: matter_platform_mg
   - id: matter_wifi_ble
   - id: matter_ota_support
@@ -33,6 +34,8 @@ component:
   - id: matter_thermostat_app
   - id: app_common
   - id: matter_provision_default
+  - id: matter_use_ctm
+    condition: [matter_provision_default, device_series_3]
 
   - id: mbedtls_x509_use_aws
     condition: [matter_aws]
@@ -42,7 +45,7 @@ component:
     condition: [matter_aws]
   - id: psa_crypto_tls12_prf
     condition: [matter_aws]
-    
+
   - id: matter_codegen_dm
   - id: matter_access_control
   - id: matter_administrator_commissioning
@@ -65,7 +68,7 @@ component:
   - id: matter_wifi_network_diagnostics
   # Override configuration for JTAG use
   - id: matter_configuration_over_swo
-  - id: matter_segger_rtt
+  - id: segger_rtt
 
   - id: matter_shell
   - id: matter_log_uart

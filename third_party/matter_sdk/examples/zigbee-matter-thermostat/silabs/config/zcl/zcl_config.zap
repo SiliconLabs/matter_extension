@@ -76,7 +76,7 @@
         }
       ],
       "deviceVersions": [
-        4,
+        5,
         1
       ],
       "deviceIdentifiers": [
@@ -5337,6 +5337,22 @@
             {
               "name": "SetpointRaiseLower",
               "code": 0,
+              "mfgCode": null,
+              "source": "client",
+              "isIncoming": 1,
+              "isEnabled": 1
+            },
+            {
+              "name": "AtomicResponse",
+              "code": 253,
+              "mfgCode": null,
+              "source": "server",
+              "isIncoming": 0,
+              "isEnabled": 1
+            },
+            {
+              "name": "AtomicRequest",
+              "code": 254,
               "mfgCode": null,
               "source": "client",
               "isIncoming": 1,

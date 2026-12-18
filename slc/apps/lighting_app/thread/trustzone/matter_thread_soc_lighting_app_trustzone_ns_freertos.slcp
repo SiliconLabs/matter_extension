@@ -7,21 +7,19 @@ package: matter
 
 sdk_extension:
   - id: matter
-    version: "2.9.2"
+    version: "2.10.0"
     vendor: silabs
 
 component:
   - id: device_init
   - id: sl_main
   - id: clock_manager
-  - id: common_token_manager_dynamic
-    condition: [device_series_3]
-  - id: common_token_manager
-    condition: [device_series_3]
+  - id: watchdog_manager
   - id: matter_buttons
   - id: matter_leds
 
   - id: matter
+  - id: matter_subscription_persistence
   - id: matter_platform_mg
   - id: matter_ble
   - id: matter_thread
@@ -30,6 +28,9 @@ component:
   - id: matter_shell
   - id: matter_gatt_static
   - id: matter_provision_default
+  # TODO: Discuss with CTM team. sl_token_manufacturing.c calls MSC_* directly and we cannot link em_msc.c in NS trustzone.
+  #  - id: matter_use_ctm
+  #    condition: [matter_provision_default]
   - id: matter_log_uart
 
   - id: matter_lighting
@@ -44,6 +45,7 @@ component:
   - id: matter_general_diagnostics
   - id: matter_group_key_mgmt
   - id: matter_groups
+  - id: matter_groupcast
   - id: matter_identify
   - id: matter_level_control
   - id: matter_network_commissioning
@@ -56,7 +58,7 @@ component:
   - id: matter_default_lcd_config
   # Override configuration for JTAG use
   - id: matter_configuration_over_swo
-  - id: matter_segger_rtt
+  - id: segger_rtt
   # TrustZone
   - id: bootloader_interface
   - id: trustzone_nonsecure

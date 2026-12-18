@@ -16,12 +16,18 @@
  *    limitations under the License.
  */
 
+#include "sl_component_catalog.h"
+#ifdef SL_CATALOG_WATCHDOG_MANAGER_PRESENT
+#include <sli_watchdog_manager.h>
+#endif // SL_CATALOG_WATCHDOG_MANAGER_PRESENT
+
 #include <app/clusters/ota-requestor/OTADownloader.h>
 #include <app/clusters/ota-requestor/OTARequestorInterface.h>
 #include <cinttypes>
+#include <platform/silabs/BootloaderDfuCall.h>
+#include <platform/silabs/BootloaderError.h>
 #include <platform/silabs/OTAImageProcessorImpl.h>
 #include <platform/silabs/SilabsConfig.h>
-#include <platform/silabs/BootloaderError.h>
 
 #if defined(SL_WIFI) && SL_WIFI
 #include <platform/silabs/wifi/ncp/spi_multiplex.h>
@@ -31,24 +37,9 @@
 
 extern "C" {
 #include "btl_interface.h"
-#include "sl_core.h"
 }
 
 using TimeTraceOperation = chip::Tracing::Silabs::TimeTraceOperation;
-
-#ifdef _SILICON_LABS_32B_SERIES_2
-// Series 2 bootloader_ api calls must be called from a critical section context for thread safeness
-#define WRAP_BL_DFU_CALL(code)                                                                                                     \
-    {                                                                                                                              \
-        CORE_CRITICAL_SECTION(code;)                                                                                               \
-    }
-#else
-// series 3 bootloader_ calls uses rtos mutex for thread safety. Cannot be called within a critical section
-#define WRAP_BL_DFU_CALL(code)                                                                                                     \
-    {                                                                                                                              \
-        code;                                                                                                                      \
-    }
-#endif
 
 /// No error, operation OK
 #define SL_BOOTLOADER_OK 0L
@@ -57,7 +48,9 @@ static chip::OTAImageProcessorImpl gImageProcessor;
 
 using namespace chip::DeviceLayer;
 using namespace chip::DeviceLayer::Internal;
+using chip::DeviceLayer::Silabs::LockRadioProcessing;
 using chip::DeviceLayer::Silabs::LogBootloaderApiError;
+using chip::DeviceLayer::Silabs::UnlockRadioProcessing;
 
 namespace chip {
 
@@ -247,22 +240,6 @@ void OTAImageProcessorImpl::HandleFinalize(intptr_t context)
     SILABS_TRACE_END(TimeTraceOperation::kImageUpload);
 }
 
-// TODO: SE access is not thread safe. It asserts if other tasks accesses it during bootloader_verifyImage or
-// bootloader_setImageToBootload steps - MATTER-4155 - PLATFORM_HYD-3235
-void OTAImageProcessorImpl::LockRadioProcessing()
-{
-#if (!defined(SL_WIFI) || !SL_WIFI) && defined(_SILICON_LABS_32B_SERIES_3)
-    ThreadStackMgr().LockThreadStack();
-#endif
-}
-
-void OTAImageProcessorImpl::UnlockRadioProcessing()
-{
-#if (!defined(SL_WIFI) || !SL_WIFI) && defined(_SILICON_LABS_32B_SERIES_3)
-    ThreadStackMgr().UnlockThreadStack();
-#endif
-}
-
 void OTAImageProcessorImpl::HandleApply(intptr_t context)
 {
     uint32_t err = SL_BOOTLOADER_OK;
@@ -286,11 +263,17 @@ void OTAImageProcessorImpl::HandleApply(intptr_t context)
     osDelay(100); // sl-temp: delay for uart print before verifyImage
 #endif            // _SILICON_LABS_32B_SERIES_3 && CHIP_PROGRESS_LOGGING
     LockRadioProcessing();
+#ifdef SL_CATALOG_WATCHDOG_MANAGER_PRESENT
+    sli_watchdog_manager_hal_disable(); // Disable the watchdog to avoid it from triggering during the verifyImage call.
+#endif                                  // SL_CATALOG_WATCHDOG_MANAGER_PRESENT
 #if defined(SL_TRUSTZONE_NONSECURE)
     WRAP_BL_DFU_CALL(err = bootloader_verifyImage(mSlotId))
 #else
     WRAP_BL_DFU_CALL(err = bootloader_verifyImage(mSlotId, NULL))
 #endif
+#ifdef SL_CATALOG_WATCHDOG_MANAGER_PRESENT
+    sli_watchdog_manager_hal_enable(); // Re-enable the watchdog.
+#endif                                 // SL_CATALOG_WATCHDOG_MANAGER_PRESENT
     UnlockRadioProcessing();
 
     if (err != SL_BOOTLOADER_OK)

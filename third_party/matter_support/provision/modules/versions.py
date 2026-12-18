@@ -34,7 +34,7 @@ class Version:
 
 class VersionManager:
 
-    DEFAULT = Version({'version': '2.9', 'module': 'v2_0', 'date': '2025-04-23', 'summary': 'Default'})
+    DEFAULT = Version({'version': '2.10', 'module': 'v2_0', 'date': '2026-10-04', 'summary': 'Default'})
     VERSIONS_FILENAME = 'versions.yaml'
 
     def __init__(self, paths) -> None:
@@ -48,6 +48,9 @@ class VersionManager:
     def find(self, ver=None) -> Version:
         if ver is None:
             return VersionManager.DEFAULT
+        for version in self.versions:
+            if version.tag == ver:
+                return version
         v = None
         count = len(self.versions)
         # Order versions by tag

@@ -12,13 +12,17 @@ requires:
   - name: uartdrv_eusart
     condition:
       - matter_platform_mg
-  - name: si91x_debug
+  - name: sl_uart
     condition:
       - matter_platform_siwx917
 
 provides:
   - name: matter_uart
   - name: ot_uart_implementation
+  - name: matter_uart_interface
+
+conflicts:
+  - name: matter_cpc
 
 source:
   - path: third_party/matter_sdk/examples/platform/silabs/uart.cpp

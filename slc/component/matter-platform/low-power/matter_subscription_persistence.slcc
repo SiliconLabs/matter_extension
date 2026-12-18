@@ -4,7 +4,7 @@ description: >
   Allows an end device to re-establish its subscription and by extension its
   secure session to a subscriber in the event of a power cycle.
 package: matter
-category: Platform|Low-power
+category: Matter|Platform|Low-power
 provides:
   - name: matter_subscription_persistence
 quality: production
@@ -20,3 +20,4 @@ include:
       - path: SimpleSubscriptionResumptionStorage.h
 source:
   - path: third_party/matter_sdk/src/app/SimpleSubscriptionResumptionStorage.cpp
+  - path: third_party/matter_sdk/src/app/SubscriptionResumptionSessionEstablisher.cpp

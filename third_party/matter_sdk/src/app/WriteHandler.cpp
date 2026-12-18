@@ -102,6 +102,7 @@ void WriteHandler::Close()
     // successful.
     DeliverFinalListWriteEnd(false /* wasSuccessful */);
     mExchangeCtx.Release();
+    mAccessingFabricIndex = kUndefinedFabricIndex;
     mStateFlags.Clear(StateBits::kSuppressResponse);
     mDataModelProvider = nullptr;
     MoveToState(State::Uninitialized);
@@ -143,8 +144,8 @@ Status WriteHandler::HandleWriteRequestMessage(Messaging::ExchangeContext * apEx
 
     Status status = ProcessWriteRequest(std::move(aPayload), aIsTimedWrite);
 
-    // Do not send response on Group Write
-    if (status == Status::Success && !apExchangeContext->IsGroupExchangeContext())
+    // Do not send response on Group Write or Write request with SuppressResponse flag set.
+    if (status == Status::Success && !apExchangeContext->IsGroupExchangeContext() && !mStateFlags.Has(StateBits::kSuppressResponse))
     {
         CHIP_ERROR err = SendWriteResponse(std::move(messageWriter));
         if (err != CHIP_NO_ERROR)
@@ -164,13 +165,21 @@ Status WriteHandler::OnWriteRequest(Messaging::ExchangeContext * apExchangeConte
     // This is only relevant during chunked requests.
     //
     mExchangeCtx.Grab(apExchangeContext);
+    mAccessingFabricIndex = apExchangeContext->GetSessionHandle()->GetFabricIndex();
 
     Status status = HandleWriteRequestMessage(apExchangeContext, std::move(aPayload), aIsTimedWrite);
 
     // The write transaction will be alive only when the message was handled successfully and there are more chunks.
     if (!(status == Status::Success && mStateFlags.Has(StateBits::kHasMoreChunks)))
     {
+        const bool suppressResponse = mStateFlags.Has(StateBits::kSuppressResponse);
         Close();
+        // Return Success if SuppressResponse is set to avoid sending StatusResponse when error is caught
+        // in InteractionModelEngine.
+        if (suppressResponse)
+        {
+            return Status::Success;
+        }
     }
 
     return status;
@@ -194,7 +203,10 @@ CHIP_ERROR WriteHandler::OnMessageReceived(Messaging::ExchangeContext * apExchan
             TEMPORARY_RETURN_IGNORED StatusResponse::ProcessStatusResponse(std::move(aPayload), statusError);
         }
         ChipLogDetail(DataManagement, "Unexpected message type %d", aPayloadHeader.GetMessageType());
-        TEMPORARY_RETURN_IGNORED StatusResponse::Send(Status::InvalidAction, apExchangeContext, false /*aExpectResponse*/);
+        if (!mStateFlags.Has(StateBits::kSuppressResponse))
+        {
+            TEMPORARY_RETURN_IGNORED StatusResponse::Send(Status::InvalidAction, apExchangeContext, false /*aExpectResponse*/);
+        }
         Close();
         return CHIP_ERROR_INVALID_MESSAGE_TYPE;
     }
@@ -211,7 +223,10 @@ CHIP_ERROR WriteHandler::OnMessageReceived(Messaging::ExchangeContext * apExchan
     }
     else
     {
-        err = StatusResponse::Send(status, apExchangeContext, false /*aExpectResponse*/);
+        if (!mStateFlags.Has(StateBits::kSuppressResponse))
+        {
+            err = StatusResponse::Send(status, apExchangeContext, false /*aExpectResponse*/);
+        }
         Close();
     }
     return err;
@@ -633,19 +648,35 @@ Status WriteHandler::ProcessWriteRequest(System::PacketBufferHandle && aPayload,
 #endif // CHIP_CONFIG_IM_PRETTY_PRINT
     bool boolValue;
 
-    boolValue = mStateFlags.Has(StateBits::kSuppressResponse);
-    err       = writeRequestParser.GetSuppressResponse(&boolValue);
-    if (err == CHIP_END_OF_TLV)
+    if (mExchangeCtx->IsGroupExchangeContext())
     {
-        err = CHIP_NO_ERROR;
-    }
-    SuccessOrExit(err);
-    mStateFlags.Set(StateBits::kSuppressResponse, boolValue);
+        // Groupcast may omit SuppressResponse and TimedRequest; a missing field is FALSE.
+        boolValue = false;
+        err       = writeRequestParser.GetSuppressResponse(&boolValue).NoErrorIf(CHIP_END_OF_TLV);
+        SuccessOrExit(err);
+        mStateFlags.Set(StateBits::kSuppressResponse, boolValue);
 
-    boolValue = mStateFlags.Has(StateBits::kIsTimedRequest);
-    err       = writeRequestParser.GetTimedRequest(&boolValue);
-    SuccessOrExit(err);
-    mStateFlags.Set(StateBits::kIsTimedRequest, boolValue);
+        boolValue = false;
+        err       = writeRequestParser.GetTimedRequest(&boolValue).NoErrorIf(CHIP_END_OF_TLV);
+        SuccessOrExit(err);
+        mStateFlags.Set(StateBits::kIsTimedRequest, boolValue);
+    }
+    else
+    {
+        boolValue = mStateFlags.Has(StateBits::kSuppressResponse);
+        err       = writeRequestParser.GetSuppressResponse(&boolValue);
+        if (err == CHIP_END_OF_TLV)
+        {
+            err = CHIP_NO_ERROR;
+        }
+        SuccessOrExit(err);
+        mStateFlags.Set(StateBits::kSuppressResponse, boolValue);
+
+        boolValue = mStateFlags.Has(StateBits::kIsTimedRequest);
+        err       = writeRequestParser.GetTimedRequest(&boolValue);
+        SuccessOrExit(err);
+        mStateFlags.Set(StateBits::kIsTimedRequest, boolValue);
+    }
 
     boolValue = mStateFlags.Has(StateBits::kHasMoreChunks);
     err       = writeRequestParser.GetMoreChunkedMessages(&boolValue);
@@ -745,7 +776,7 @@ CHIP_ERROR WriteHandler::AddStatusInternal(const ConcreteDataAttributePath & aPa
 
 FabricIndex WriteHandler::GetAccessingFabricIndex() const
 {
-    return mExchangeCtx->GetSessionHandle()->GetFabricIndex();
+    return mAccessingFabricIndex;
 }
 
 const char * WriteHandler::GetStateStr() const

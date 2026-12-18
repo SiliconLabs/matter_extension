@@ -48,15 +48,18 @@ def sendSlackNotification(String messageType, String status, String summary = ""
 *Timestamp:* ${currentTime} UTC
 
 📋 *Details:*"""
+
+    if (status == "PASS" && env.MATTER_PACKAGE_VERSION?.trim()) {
+        message += "\n• *Package Version:* `${env.MATTER_PACKAGE_VERSION}`"
+    }
     
     if (reportedCommitSha) {
         message += "\n• *Commit SHA:* `${reportedCommitSha}`"
     }
-    if (runNumber) {
+    if (runNumber && workflowId) {
+        message += "\n• *GitHub Workflow Run:* <https://github.com/SiliconLabsSoftware/matter_extension/actions/runs/${workflowId}|#${runNumber}>"
+    } else if (runNumber) {
         message += "\n• *GitHub Workflow Run:* #${runNumber}"
-    }
-    if (workflowId) {
-        message += "\n• *Workflow ID:* ${workflowId}"
     }
     
     if (summary && summary.trim()) {
@@ -102,6 +105,11 @@ pipeline
         stage('Upload Artifacts') {
             steps {
                 script {
+                    // Resolve outside ubai docker: SLT/Conan list+1 for shared package version (.N).
+                    def packageVersion = pipelineFunctions.resolvePackageVersion()
+                    build_description += "\nPackage version: ${packageVersion}"
+                    buildDescription(build_description)
+
                     retry(9) {
                         withDockerContainer(image: 'artifactory.silabs.net/gsdk-docker-production/gsdk_nomad_containers/gsdk_ubai:latest') {
                             pipelineFunctions.actionWithRetry {
@@ -114,59 +122,60 @@ pipeline
                                 echo "commit_sha: ${commit_sha}, run_number: ${run_number}, workflow_id: ${workflow_id}"
                                 build_description += "\nGitHub Workflow Run Number: ${run_number}"
                                 buildDescription(build_description)
+
+                                def zephyr_revisions = pipelineFunctions.upload_zephyr_artifacts(workflow_id)
+                                if (zephyr_revisions) {
+                                    build_description += "\nZephyr-Silabs Commit SHA: ${zephyr_revisions.join(', ')}"
+                                    buildDescription(build_description)
+                                }
                             }
                         }
                     }
                 }
             }
         }
-        stage('Coverage and Code Size') {
-            when {
-                expression { env.BRANCH_NAME == "main" || env.BRANCH_NAME.startsWith("release_") }
-            }
+        stage('Code Size and Static Code Analysis') {
             parallel {
-                stage('Code Coverage & Static Code Analysis') {
+                stage('Static Code Analysis') {
                     when {
-                        expression { env.BRANCH_NAME == "main" }
+                        expression {
+                            env.BRANCH_NAME == "main" ||
+                            env.BRANCH_NAME.startsWith("release_") ||
+                            env.CHANGE_ID?.trim() ||
+                            (env.BRANCH_NAME ==~ /^PR-\d+$/)
+                        }
                     }
                     steps {
                         script {
-                            withDockerContainer(image: 'artifactory.silabs.net/gsdk-docker-production/gsdk_nomad_containers/gsdk_ubai:latest') {
-                                pipelineFunctions.actionWithRetry {
-                                    pipelineFunctions.download_coverage_artifact(workflow_id)
-                                }
-                                sh '''
-                                    if [ -f coverage/coverage.info ]; then
-                                        echo "[SUCCESS] GitHub LCOV coverage artifact downloaded to ./coverage"
-                                        ls -la coverage/
-                                        if [ -f coverage/sonarqube-coverage.xml ]; then
-                                            echo "[SUCCESS] sonarqube-coverage.xml present (from GitHub Actions)"
-                                        else
-                                            echo "[WARN] sonarqube-coverage.xml missing; run a workflow that includes the gcovr step in coverage-builder.yaml"
-                                        fi
-                                    fi
-                                '''
-                                archiveArtifacts artifacts: 'coverage/**', allowEmptyArchive: true, fingerprint: false
+                            def isPr = (env.CHANGE_ID?.trim()) || (env.BRANCH_NAME ==~ /^PR-\d+$/)
+                            def scannerArgs
+                            if (isPr) {
+                                def prNum = env.CHANGE_ID?.trim() ?: env.BRANCH_NAME.replaceFirst(/^PR-/, '')
+                                scannerArgs = "-Dsonar.pullrequest.key=${prNum}"
+                                scannerArgs += " -Dsonar.pullrequest.branch=${env.CHANGE_BRANCH ?: env.BRANCH_NAME}"
+                                scannerArgs += " -Dsonar.pullrequest.base=${env.CHANGE_TARGET ?: 'main'}"
+                            } else {
+                                scannerArgs = "-Dsonar.branch.name=${env.BRANCH_NAME}"
                             }
-                            if (fileExists('coverage/sonarqube-coverage.xml')) {
-                                withCredentials([string(credentialsId: sonarqubeTokenCredentialId, variable: 'SONAR_TOKEN')]) {
+                            withCredentials([string(credentialsId: sonarqubeTokenCredentialId, variable: 'SONAR_TOKEN')]) {
+                                withEnv(["SONAR_SCANNER_ARGS=${scannerArgs}"]) {
                                     sh '''
                                         docker run --rm \
                                             -e SONAR_HOST_URL="https://sonarqube.silabs.net" \
                                             -e SONAR_TOKEN="$SONAR_TOKEN" \
                                             -v "$WORKSPACE:/usr/src" \
                                             sonarsource/sonar-scanner-cli:11 \
-                                            -Dsonar.scm.disabled=true \
-                                            -Dsonar.coverageReportPaths=coverage/sonarqube-coverage.xml
+                                            $SONAR_SCANNER_ARGS
                                     '''
                                 }
-                            } else {
-                                echo '[SKIP] No coverage/sonarqube-coverage.xml; skipping SonarQube analysis.'
                             }
                         }
                     }
                 }
                 stage('Code Size Analysis') {
+                    when {
+                        expression { env.BRANCH_NAME == "main" || env.BRANCH_NAME.startsWith("release_") }
+                    }
                     steps {
                         script {
                             withDockerContainer(image: 'artifactory.silabs.net/gsdk-docker-production/gsdk_nomad_containers/gsdk_ubai:latest') {
@@ -202,39 +211,44 @@ pipeline
                                 'lighting-app','wifi','BRD4338A','917_soc', branch_name, env.BUILD_NUMBER)
                         }
                     }
-//                     Temp comment out due to SQA setup issues
-//                     parallelNodes['SiMG301 Lighting-App'] = {
-//                         pipelineFunctions.actionWithRetry {
-//                             failed_tests_4407a = pipelineFunctions.execute_sanity_tests(
-//                                 'gsdkMontrealNode','utf-matter-thread-4407a-ci',
-//                                 '4878', 'lighting-app','thread','BRD4407A',"",
-//                                 branch_name, env.BUILD_NUMBER)
-//                         }
-//                     }
+                    parallelNodes['SiMG301 Zigbee-Light-Conc-App'] = {
+                        pipelineFunctions.actionWithRetry {
+                            failed_tests_4407a = pipelineFunctions.execute_sanity_tests(
+                                'gsdkMontrealNode','utf-matter-thread-4407a-ci',
+                                '4878', 'zigbee-light-conc','thread','BRD4407A',"",
+                                branch_name, env.BUILD_NUMBER)
+                        }
+                    }
 
                     parallelNodes.failFast = false
                     parallel parallelNodes
 
-                    def totalFailedTests = 0
+                    def blockingFailedTests = 0
+                    def nonBlockingFailedTests = 0
                     def failedTestsSummary = []
 
                     if (failed_tests_mg24 && failed_tests_mg24.failedCount > 0) {
-                        totalFailedTests += failed_tests_mg24.failedCount
+                        blockingFailedTests += failed_tests_mg24.failedCount
                         failedTestsSummary << "MG24: ${failed_tests_mg24.failedCount} failed tests - ${failed_tests_mg24.failedTests.join(', ')}"
                     }
 
                     if (failed_tests_917 && failed_tests_917.failedCount > 0) {
-                        totalFailedTests += failed_tests_917.failedCount
+                        blockingFailedTests += failed_tests_917.failedCount
                         failedTestsSummary << "917: ${failed_tests_917.failedCount} failed tests - ${failed_tests_917.failedTests.join(', ')}"
                     }
 
-//                     Temp comment out due to SQA setup issues
-//                     if (failed_tests_4407a && failed_tests_4407a.failedCount > 0) {
-//                         totalFailedTests += failed_tests_4407a.failedCount
-//                         failedTestsSummary << "SiMG301: ${failed_tests_4407a.failedCount} failed tests - ${failed_tests_4407a.failedTests.join(', ')}"
-//                     }
+                    if (failed_tests_4407a && failed_tests_4407a.failedCount > 0) {
+                        def siMg301Summary = "SiMG301: ${failed_tests_4407a.failedCount} failed tests - ${failed_tests_4407a.failedTests.join(', ')}"
+                        if (env.BRANCH_NAME.startsWith("main") || env.BRANCH_NAME.startsWith("release_")) {
+                            nonBlockingFailedTests += failed_tests_4407a.failedCount
+                            failedTestsSummary << "SiMG301 (warning only): ${failed_tests_4407a.failedCount} failed tests - ${failed_tests_4407a.failedTests.join(', ')}"
+                        } else {
+                            blockingFailedTests += failed_tests_4407a.failedCount
+                            failedTestsSummary << siMg301Summary
+                        }
+                    }
 
-                    def sqa_tests_result = totalFailedTests > 0 ? "FAIL" : "PASS"
+                    def sqa_tests_result = blockingFailedTests > 0 ? "FAIL" : "PASS"
                     def sqa_tests_summary = failedTestsSummary.isEmpty() ? "All tests passed successfully." : failedTestsSummary.join('\n')
 
                     echo "SQA Tests Result: ${sqa_tests_result}"
@@ -245,9 +259,12 @@ pipeline
                         pipelineFunctions.send_test_results_to_github(commit_sha, sqa_tests_result, sqa_tests_summary)
                     }
                     if (env.BRANCH_NAME.startsWith("main") || env.BRANCH_NAME.startsWith("release_")) {
-                        if (sqa_tests_result == "FAIL") {
+                        if (blockingFailedTests > 0) {
                             sendSlackNotification("SQA Tests Failed", "FAIL", combineSlackSummary(commit_change_summary, sqa_tests_summary), "", commit_sha, run_number, workflow_id)
                             error("[FAIL] Sanity Tests failed. See summary:\n${sqa_tests_summary}")
+                        } else if (nonBlockingFailedTests > 0) {
+                            unstable("[WARN] SiMG301 Zigbee-Light-Conc-App Sanity tests failed (non-blocking). See summary:\n${sqa_tests_summary}")
+                            sendSlackNotification("SQA Tests Passed", "PASS", combineSlackSummary(commit_change_summary, sqa_tests_summary), "", commit_sha, run_number, workflow_id)
                         } else {
                             sendSlackNotification("SQA Tests Passed", "PASS", combineSlackSummary(commit_change_summary, "All tests passed successfully."), "", commit_sha, run_number, workflow_id)
                             echo "All tests passed successfully."
@@ -256,39 +273,109 @@ pipeline
                 }
             }
         }
-        stage('Trigger SQA Smoke Pipeline')
-        {
-            when {
-                expression { env.BRANCH_NAME == "main" || env.BRANCH_NAME.startsWith("release_") }
-            }
+        stage('Create and Publish Matter Packages') {
             steps {
                 script {
-                    pipelineFunctions.trigger_sqa_pipelines("smoke")
-                }
-            }
-        }
-        stage('Upload SQA Artifacts') {
-            when {
-                expression { env.BRANCH_NAME == "main" || env.BRANCH_NAME.startsWith("release_") || env.BRANCH_NAME.startsWith("SL_compatibility")}
-            }
-            steps {
-                script {
-                    retry(15) {
-                        withDockerContainer(image: 'artifactory.silabs.net/gsdk-docker-production/gsdk_nomad_containers/gsdk_ubai:latest') {
-                            def result = pipelineFunctions.upload_artifacts(sqa=true, commit_sha=commit_sha, workflow_id=workflow_id)
+                    def remoteName = 'matter-conan-dev'
+                    def remoteUrl = 'https://artifactory.silabs.net/artifactory/api/conan/matter-conan-dev'
+                    def actionDir = "${env.WORKSPACE}/action-conan-create-publish"
+
+                    pipelineFunctions.checkoutGithubActionRepo(
+                        'action-conan-create-publish',
+                        'https://github.com/SiliconLabsInternal/action-conan-create-publish.git',
+                        'refs/tags/v2.5.4'
+                    )
+
+                    withCredentials([
+                        string(credentialsId: 'artifactory_token', variable: 'ARTIFACTORY_TOKEN')
+                    ]) {
+                        pipelineFunctions.initMatterPackageSubmodules()
+                        pipelineFunctions.setupUv()
+                        pipelineFunctions.setupSltAndConan()
+                        // Release branches keep packages/.prerelease; others get pr.<n> or the branch name.
+                        pipelineFunctions.writePrereleaseLabel()
+
+                        def refs = []
+                        def recipeLines = sh(
+                            script: "python3 \"${env.WORKSPACE}/packages/pkgctl.py\" recipes",
+                            returnStdout: true
+                        ).trim().split('\n')
+                        recipeLines.each { line ->
+                            def parts = line.split('\t')
+                            if (parts.length < 2) {
+                                return
+                            }
+                            def pkgName = parts[0]
+                            def pkgRecipe = "${env.WORKSPACE}/${parts[1]}"
+                            pipelineFunctions.runActionConanCreatePublish(
+                                pkgName, pkgRecipe, remoteName, remoteUrl, actionDir
+                            )
+                            def pkgInfo = pipelineFunctions.readConanPackageOutputJson()
+                            def fullRef = pkgInfo.full_package_ref
+                            if (!fullRef) {
+                                error("full_package_ref missing from conan_package_output.json for ${pkgName}")
+                            }
+                            refs << fullRef
+                            echo "Captured full_package_ref for ${pkgName}: ${fullRef}"
+
+                            // First package (matter) publishes the prerelease number the rest reuse.
+                            if (!env.SL_PRERELEASE_NUMBER?.trim() && pkgInfo.prerelease_number) {
+                                env.SL_PRERELEASE_NUMBER = pkgInfo.prerelease_number.toString()
+                                echo "SL_PRERELEASE_NUMBER=${env.SL_PRERELEASE_NUMBER}"
+                            }
                         }
+
+                        env.MATTER_PACKAGE_REF = refs.join(' ')
+                        env.MATTER_PACKAGE_SOURCE_REMOTE_URL = remoteUrl
+                        echo "MATTER_PACKAGE_REF=${env.MATTER_PACKAGE_REF}"
                     }
                 }
             }
         }
-        stage('Trigger SQA Regression Pipelines')
-        {
+        stage('Promote Matter Packages to SQA') {
+            // SiliconLabsInternal/action-conan-promote@v2 via uv + JFrog CLI
             when {
-                expression { env.BRANCH_NAME == "main" || env.BRANCH_NAME.startsWith("release_") }
+                expression {
+                    env.BRANCH_NAME.startsWith("SL_compatibility") ||
+                    env.BRANCH_NAME.startsWith("release_")
+                }
             }
             steps {
                 script {
-                    pipelineFunctions.trigger_sqa_pipelines("regression")
+                    def sourceRemoteUrl = env.MATTER_PACKAGE_SOURCE_REMOTE_URL
+                    def destRemoteUrl = 'https://artifactory-local.silabs.net/artifactory/api/conan/matter-conan-sqa'
+                    def packageRef = env.MATTER_PACKAGE_REF
+                    if (!packageRef || !sourceRemoteUrl) {
+                        error('MATTER_PACKAGE_REF is empty; create/publish stage must set full package refs')
+                    }
+
+                    pipelineFunctions.checkoutGithubActionRepo(
+                        'action-conan-promote',
+                        'https://github.com/SiliconLabsInternal/action-conan-promote.git',
+                        '*/v2'
+                    )
+
+                    withCredentials([
+                        string(credentialsId: 'artifactory_token', variable: 'ARTIFACTORY_TOKEN')
+                    ]) {
+                        pipelineFunctions.runActionConanPromote(
+                            packageRef,
+                            sourceRemoteUrl,
+                            destRemoteUrl,
+                            "${env.WORKSPACE}/action-conan-promote"
+                        )
+                    }
+                }
+            }
+        }
+        stage('Trigger SQA Pipelines')
+        {
+            when {
+                expression { env.BRANCH_NAME.startsWith("release_") }
+            }
+            steps {
+                script {
+                    pipelineFunctions.trigger_sqa_pipelines()
                 }
             }
         }

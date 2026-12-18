@@ -1,0 +1,31 @@
+# Custom parameters, stored by the firmware's Custom Provision Storage.
+# For SiWx917, see: examples/platform/silabs/provision/flash/ProvisionStorageCustom.cpp
+# IDs must match kMaxCustomId (0x00FF) - offset.
+https:
+    - id: 0x00fe
+      desc: "HTTPS OTA Root CA Certificate"
+      name: "https_root_ca"
+      short: "hr"
+      type: "path"
+      max: 2048
+
+    - id: 0x00fd
+      desc: "HTTPS OTA URL"
+      name: "https_ota_url"
+      short: "hu"
+      type: "string"
+      max: 256
+
+    - id: 0x00fc
+      desc: "HTTPS Username"
+      name: "https_username"
+      short: "hn"
+      type: "string"
+      max: 139
+
+    - id: 0x00fb
+      desc: "HTTPS Password"
+      name: "https_password"
+      short: "hp"
+      type: "string"
+      max: 139

@@ -16,11 +16,52 @@
  *    limitations under the License.
  */
 
+// Mbed TLS 4 / TF-PSA-Crypto gates legacy crypto APIs behind this macro.
+// Must be set before including any mbedtls/psa header (OtaTlvEncryptionKey.h includes psa/crypto.h).
+#ifndef MBEDTLS_DECLARE_PRIVATE_IDENTIFIERS
+#define MBEDTLS_DECLARE_PRIVATE_IDENTIFIERS
+#endif
+
 #include "OtaTlvEncryptionKey.h"
 
-#include "mbedtls/aes.h"
+#include <mbedtls/private/aes.h>
 
+#include <algorithm>
 #include <string.h>
+
+namespace {
+
+CHIP_ERROR DecryptCtr(mbedtls_aes_context & aesContext, uint8_t (&iv)[16], chip::MutableByteSpan & block)
+{
+    uint8_t streamBlock[16] = { 0 };
+
+    for (size_t offset = 0; offset < block.size();)
+    {
+        if (mbedtls_aes_crypt_ecb(&aesContext, MBEDTLS_AES_ENCRYPT, iv, streamBlock) != 0)
+        {
+            return CHIP_ERROR_INTERNAL;
+        }
+
+        const size_t bytes = std::min(sizeof(streamBlock), block.size() - offset);
+        for (size_t index = 0; index < bytes; ++index)
+        {
+            block.data()[offset + index] ^= streamBlock[index];
+        }
+
+        for (size_t index = sizeof(iv); index > 0; --index)
+        {
+            if (++iv[index - 1] != 0)
+            {
+                break;
+            }
+        }
+        offset += bytes;
+    }
+
+    return CHIP_NO_ERROR;
+}
+
+} // namespace
 
 namespace chip {
 namespace DeviceLayer {
@@ -28,9 +69,7 @@ namespace Silabs {
 
 CHIP_ERROR OtaTlvEncryptionKey::Decrypt(const ByteSpan & key, MutableByteSpan & block, uint32_t & mIVOffset)
 {
-    uint8_t iv[16]           = { AU8IV_INIT_VALUE };
-    uint8_t stream_block[16] = { 0 };
-    size_t nc_off            = 0;
+    uint8_t iv[16] = { AU8IV_INIT_VALUE };
 
     // Set IV based on mIVOffset
     uint32_t counter = ((uint32_t) iv[12] << 24) | ((uint32_t) iv[13] << 16) | ((uint32_t) iv[14] << 8) | (uint32_t) iv[15];
@@ -51,8 +90,7 @@ CHIP_ERROR OtaTlvEncryptionKey::Decrypt(const ByteSpan & key, MutableByteSpan & 
         return CHIP_ERROR_INTERNAL;
     }
 
-    // Decrypt
-    if (mbedtls_aes_crypt_ctr(&aes_ctx, block.size(), &nc_off, iv, stream_block, block.data(), block.data()) != 0)
+    if (DecryptCtr(aes_ctx, iv, block) != CHIP_NO_ERROR)
     {
         ChipLogError(DeviceLayer, "AES-CTR decryption failed");
         mbedtls_aes_free(&aes_ctx);

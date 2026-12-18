@@ -94,7 +94,7 @@ bool ApplicationSleepManager::CanGoToLIBasedSleep()
     }
     else if (mIsInActiveMode)
     {
-        ChipLogProgress(AppServer, "Device is in active mode - Cannot go to LI based sleep");
+        ChipLogProgress(AppServer, "Active Mode - Cannot go to LI based sleep");
         canGoToLIBasedSleep = false;
     }
     else
@@ -134,13 +134,13 @@ bool ApplicationSleepManager::ProcessVendorIdExceptions(chip::VendorId vendorId)
 void ApplicationSleepManager::OnEnterActiveMode()
 {
     mIsInActiveMode = true;
-    TEMPORARY_RETURN_IGNORED mWifiSleepManager->VerifyAndTransitionToLowPowerMode(WifiSleepManager::PowerEvent::kGenericEvent);
+    TEMPORARY_RETURN_IGNORED mWifiSleepManager->VerifyAndTransitionToLowPowerMode(WifiSleepManager::PowerEvent::kActiveMode);
 }
 
 void ApplicationSleepManager::OnEnterIdleMode()
 {
     mIsInActiveMode = false;
-    TEMPORARY_RETURN_IGNORED mWifiSleepManager->VerifyAndTransitionToLowPowerMode(WifiSleepManager::PowerEvent::kGenericEvent);
+    TEMPORARY_RETURN_IGNORED mWifiSleepManager->VerifyAndTransitionToLowPowerMode(WifiSleepManager::PowerEvent::kIdleMode);
 }
 
 void ApplicationSleepManager::OnTransitionToIdle()

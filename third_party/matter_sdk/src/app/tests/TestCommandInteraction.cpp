@@ -410,6 +410,19 @@ public:
     bool mResponseDropped = false;
 };
 
+class MockGroupCommandResponder : public MockCommandResponder
+{
+public:
+    MockGroupCommandResponder(GroupId aGroupId, FabricIndex aFabricIndex = 1) : mGroupId(aGroupId), mFabricIndex(aFabricIndex) {}
+
+    Optional<GroupId> GetGroupId() const override { return MakeOptional(mGroupId); }
+    FabricIndex GetAccessingFabricIndex() const override { return mFabricIndex; }
+
+private:
+    GroupId mGroupId;
+    FabricIndex mFabricIndex;
+};
+
 class MockCommandHandlerCallback : public CommandHandlerImpl::Callback
 {
 public:
@@ -516,6 +529,7 @@ public:
     void TestCommandInvalidMessage3();
     void TestCommandInvalidMessage4();
     void TestCommandSender_WithSendCommand();
+    void TestCommandSender_LargePayloadBufferFitsLargeMessage();
     void TestCommandSender_WithProcessReceivedMsg();
     void TestCommandSender_ExtendableApiWithProcessReceivedMsg();
     void TestCommandSender_ExtendableApiWithProcessReceivedMsgContainingInvalidCommandRef();
@@ -531,6 +545,9 @@ public:
     void TestCommandHandler_FillUpInvokeResponseMessageWhereSecondResponseIsDataResponse();
     void TestCommandHandler_ReleaseWithExchangeClosed();
     void TestCommandHandler_GetExchangeContextWhenAsync();
+    void TestCommandHandler_UnicastRejectsMissingSuppressResponseAndTimedRequest();
+    void TestCommandHandler_GroupcastOmitsSuppressResponseAndTimedRequest();
+    void TestCommandHandler_GroupcastWithLegacySuppressResponseAndTimedRequest();
 
     /**
      * With the introduction of batch invoke commands, CommandHandler keeps track of incoming
@@ -556,8 +573,10 @@ public:
 
     // Generate an invoke request.  If aCommandId is kTestCommandIdWithData, a
     // payload will be included.  Otherwise no payload will be included.
-    static void GenerateInvokeRequest(System::PacketBufferHandle & aPayload, bool aIsTimedRequest, CommandId aCommandId,
-                                      ClusterId aClusterId = kTestClusterId, EndpointId aEndpointId = kTestEndpointId);
+    static void GenerateInvokeRequest(System::PacketBufferHandle & aPayload, bool aSuppressResponse, bool aIsTimedRequest,
+                                      CommandId aCommandId, ClusterId aClusterId = kTestClusterId,
+                                      EndpointId aEndpointId = kTestEndpointId, bool aIncludeFlags = true,
+                                      bool aIsGroupPath = false);
     // Generate an invoke response.  If aCommandId is kTestCommandIdWithData, a
     // payload will be included.  Otherwise no payload will be included.
     static void GenerateInvokeResponse(System::PacketBufferHandle & aPayload, CommandId aCommandId,
@@ -594,8 +613,9 @@ CommandPathParams MakeTestCommandPath(CommandId aCommandId = kTestCommandIdWithD
     return CommandPathParams(kTestEndpointId, 0, kTestClusterId, aCommandId, (chip::app::CommandPathFlags::kEndpointIdValid));
 }
 
-void TestCommandInteraction::GenerateInvokeRequest(System::PacketBufferHandle & aPayload, bool aIsTimedRequest,
-                                                   CommandId aCommandId, ClusterId aClusterId, EndpointId aEndpointId)
+void TestCommandInteraction::GenerateInvokeRequest(System::PacketBufferHandle & aPayload, bool aSuppressResponse,
+                                                   bool aIsTimedRequest, CommandId aCommandId, ClusterId aClusterId,
+                                                   EndpointId aEndpointId, bool aIncludeFlags, bool aIsGroupPath)
 
 {
     InvokeRequestMessage::Builder invokeRequestMessageBuilder;
@@ -604,7 +624,10 @@ void TestCommandInteraction::GenerateInvokeRequest(System::PacketBufferHandle & 
 
     EXPECT_EQ(invokeRequestMessageBuilder.Init(&writer), CHIP_NO_ERROR);
 
-    invokeRequestMessageBuilder.SuppressResponse(true).TimedRequest(aIsTimedRequest);
+    if (aIncludeFlags)
+    {
+        invokeRequestMessageBuilder.SuppressResponse(aSuppressResponse).TimedRequest(aIsTimedRequest);
+    }
     InvokeRequests::Builder & invokeRequests = invokeRequestMessageBuilder.CreateInvokeRequests();
     ASSERT_EQ(invokeRequestMessageBuilder.GetError(), CHIP_NO_ERROR);
 
@@ -614,7 +637,12 @@ void TestCommandInteraction::GenerateInvokeRequest(System::PacketBufferHandle & 
     CommandPathIB::Builder & commandPathBuilder = commandDataIBBuilder.CreatePath();
     EXPECT_EQ(commandDataIBBuilder.GetError(), CHIP_NO_ERROR);
 
-    EXPECT_SUCCESS(commandPathBuilder.EndpointId(aEndpointId).ClusterId(aClusterId).CommandId(aCommandId).EndOfCommandPathIB());
+    // A group command path carries no endpoint.
+    if (!aIsGroupPath)
+    {
+        commandPathBuilder.EndpointId(aEndpointId);
+    }
+    EXPECT_SUCCESS(commandPathBuilder.ClusterId(aClusterId).CommandId(aCommandId).EndOfCommandPathIB());
     EXPECT_EQ(commandPathBuilder.GetError(), CHIP_NO_ERROR);
 
     if (aCommandId == kTestCommandIdWithData)
@@ -1134,6 +1162,23 @@ TEST_F_FROM_FIXTURE(TestCommandInteraction, TestCommandSender_WithSendCommand)
     EXPECT_FALSE(moreChunkedMessages);
 }
 
+#if INET_CONFIG_ENABLE_TCP_ENDPOINT
+// Large payloads are only carried over TCP.
+TEST_F_FROM_FIXTURE(TestCommandInteraction, TestCommandSender_LargePayloadBufferFitsLargeMessage)
+{
+    app::CommandSender commandSender(&mockCommandSenderDelegate, &GetExchangeManager(), /* aIsTimedRequest = */ false,
+                                     /* aSuppressResponse = */ false, /* aAllowLargePayload = */ true);
+
+    ASSERT_EQ(commandSender.AllocateBuffer(), CHIP_NO_ERROR);
+
+    // The buffer must hold a message of kMaxLargeSecureSduLengthBytes on the configuration under test.
+    // Allow for the MIC reservation and the InvokeRequestMessage framing already written.
+    constexpr uint32_t kFramingAllowance = 64;
+    EXPECT_GE(commandSender.mInvokeRequestBuilder.GetWriter()->GetRemainingFreeLength(),
+              static_cast<uint32_t>(kMaxLargeSecureSduLengthBytes - kMaxTagLen - kFramingAllowance));
+}
+#endif // INET_CONFIG_ENABLE_TCP_ENDPOINT
+
 TEST_F(TestCommandInteraction, TestCommandHandler_WithSendEmptyCommand)
 {
     ConcreteCommandPath requestCommandPath  = { kTestEndpointId, kTestClusterId, kTestCommandIdNoData };
@@ -1456,8 +1501,8 @@ TEST_F(TestCommandInteraction, TestCommandHandler_WithOnInvokeReceivedNotExistCo
 {
     System::PacketBufferHandle commandDatabuf = System::PacketBufferHandle::New(System::PacketBuffer::kMaxSize);
     // Use some invalid endpoint / cluster / command.
-    GenerateInvokeRequest(commandDatabuf, /* aIsTimedRequest = */ false, 0xEF /* command */, 0xADBE /* cluster */,
-                          0xDE /* endpoint */);
+    GenerateInvokeRequest(commandDatabuf, /* aSuppressResponse = */ false, /* aIsTimedRequest = */ false, 0xEF /* command */,
+                          0xADBE /* cluster */, 0xDE /* endpoint */);
     CommandHandlerImpl commandHandler(&mockCommandHandlerDelegate);
     chip::isCommandDispatched = false;
 
@@ -1484,7 +1529,7 @@ TEST_F(TestCommandInteraction, TestCommandHandler_WithOnInvokeReceivedEmptyDataM
             System::PacketBufferHandle commandDatabuf = System::PacketBufferHandle::New(System::PacketBuffer::kMaxSize);
 
             chip::isCommandDispatched = false;
-            GenerateInvokeRequest(commandDatabuf, messageIsTimed, kTestCommandIdNoData);
+            GenerateInvokeRequest(commandDatabuf, /* aSuppressResponse = */ false, messageIsTimed, kTestCommandIdNoData);
             MockCommandResponder mockCommandResponder;
             Protocols::InteractionModel::Status status =
                 commandHandler.OnInvokeCommandRequest(mockCommandResponder, std::move(commandDatabuf), transactionIsTimed);
@@ -1501,6 +1546,90 @@ TEST_F(TestCommandInteraction, TestCommandHandler_WithOnInvokeReceivedEmptyDataM
             }
             EXPECT_TRUE(chip::isCommandDispatched == (messageIsTimed == transactionIsTimed));
         }
+    }
+}
+
+TEST_F_FROM_FIXTURE(TestCommandInteraction, TestCommandHandler_UnicastRejectsMissingSuppressResponseAndTimedRequest)
+{
+    // The interaction model revision is not bumped, so unicast must still carry both fields.
+    for (bool transactionIsTimed : { false, true })
+    {
+        System::PacketBufferHandle commandDatabuf = System::PacketBufferHandle::New(System::PacketBuffer::kMaxSize);
+        GenerateInvokeRequest(commandDatabuf, /* aSuppressResponse = */ false, /* aIsTimedRequest = */ false,
+                              kTestCommandIdWithData, kTestClusterId, kTestEndpointId, /* aIncludeFlags = */ false);
+
+        mockCommandHandlerDelegate.ResetCounter();
+        MockCommandResponder mockCommandResponder;
+        CommandHandlerImpl commandHandler(&mockCommandHandlerDelegate);
+        commandDispatchedCount = 0;
+        EXPECT_EQ(commandHandler.OnInvokeCommandRequest(mockCommandResponder, std::move(commandDatabuf), transactionIsTimed),
+                  Protocols::InteractionModel::Status::InvalidAction);
+        EXPECT_EQ(commandDispatchedCount, 0u);
+    }
+}
+
+TEST_F_FROM_FIXTURE(TestCommandInteraction, TestCommandHandler_GroupcastOmitsSuppressResponseAndTimedRequest)
+{
+    System::PacketBufferHandle commandDatabuf = System::PacketBufferHandle::New(System::PacketBuffer::kMaxSize);
+    GenerateInvokeRequest(commandDatabuf, /* aSuppressResponse = */ false, /* aIsTimedRequest = */ false, kTestCommandIdWithData,
+                          kTestClusterId, kTestEndpointId, /* aIncludeFlags = */ false, /* aIsGroupPath = */ true);
+
+    {
+        System::PacketBufferTLVReader reader;
+        reader.Init(commandDatabuf.CloneData());
+        InvokeRequestMessage::Parser parser;
+        EXPECT_SUCCESS(parser.Init(reader));
+        bool flag = true;
+        EXPECT_EQ(parser.GetSuppressResponse(&flag), CHIP_END_OF_TLV);
+        EXPECT_EQ(parser.GetTimedRequest(&flag), CHIP_END_OF_TLV);
+    }
+
+    mockCommandHandlerDelegate.ResetCounter();
+    MockGroupCommandResponder mockGroupCommandResponder(GetFriendsGroupId(), GetBobFabricIndex());
+    CommandHandlerImpl commandHandler(&mockCommandHandlerDelegate);
+    commandDispatchedCount = 0;
+    Protocols::InteractionModel::Status status =
+        commandHandler.OnInvokeCommandRequest(mockGroupCommandResponder, std::move(commandDatabuf), /* isTimedInvoke = */ false);
+    EXPECT_EQ(status, Protocols::InteractionModel::Status::Success);
+    EXPECT_TRUE(commandHandler.IsGroupRequest());
+    EXPECT_GE(commandDispatchedCount, 1u);
+    // Groupcast never produces a response.
+    EXPECT_TRUE(mockGroupCommandResponder.mChunks.IsNull());
+}
+
+TEST_F_FROM_FIXTURE(TestCommandInteraction, TestCommandHandler_GroupcastWithLegacySuppressResponseAndTimedRequest)
+{
+    // Older senders include both fields set to false on groupcast; their presence is not an error.
+    {
+        System::PacketBufferHandle commandDatabuf = System::PacketBufferHandle::New(System::PacketBuffer::kMaxSize);
+        GenerateInvokeRequest(commandDatabuf, /* aSuppressResponse = */ false, /* aIsTimedRequest = */ false,
+                              kTestCommandIdWithData, kTestClusterId, kTestEndpointId, /* aIncludeFlags = */ true,
+                              /* aIsGroupPath = */ true);
+
+        mockCommandHandlerDelegate.ResetCounter();
+        MockGroupCommandResponder mockGroupCommandResponder(GetFriendsGroupId(), GetBobFabricIndex());
+        CommandHandlerImpl commandHandler(&mockCommandHandlerDelegate);
+        commandDispatchedCount = 0;
+        EXPECT_EQ(commandHandler.OnInvokeCommandRequest(mockGroupCommandResponder, std::move(commandDatabuf),
+                                                        /* isTimedInvoke = */ false),
+                  Protocols::InteractionModel::Status::Success);
+        EXPECT_GE(commandDispatchedCount, 1u);
+    }
+
+    // A groupcast invoke is never part of a timed transaction, so TimedRequest set to true is a mismatch.
+    {
+        System::PacketBufferHandle commandDatabuf = System::PacketBufferHandle::New(System::PacketBuffer::kMaxSize);
+        GenerateInvokeRequest(commandDatabuf, /* aSuppressResponse = */ false, /* aIsTimedRequest = */ true, kTestCommandIdWithData,
+                              kTestClusterId, kTestEndpointId, /* aIncludeFlags = */ true, /* aIsGroupPath = */ true);
+
+        mockCommandHandlerDelegate.ResetCounter();
+        MockGroupCommandResponder mockGroupCommandResponder(GetFriendsGroupId(), GetBobFabricIndex());
+        CommandHandlerImpl commandHandler(&mockCommandHandlerDelegate);
+        commandDispatchedCount = 0;
+        EXPECT_EQ(commandHandler.OnInvokeCommandRequest(mockGroupCommandResponder, std::move(commandDatabuf),
+                                                        /* isTimedInvoke = */ false),
+                  Protocols::InteractionModel::Status::TimedRequestMismatch);
+        EXPECT_EQ(commandDispatchedCount, 0u);
     }
 }
 
@@ -1675,6 +1804,51 @@ TEST_F(TestCommandInteraction, TestCommandSenderGroupCommandNoResponseFlow)
     // There should be no invoke response messages.
     EXPECT_EQ(commandSender.GetInvokeResponseMessageCount(), 0u);
 
+    EXPECT_EQ(GetNumActiveCommandResponderObjects(), 0u);
+    EXPECT_EQ(GetExchangeManager().GetNumActiveExchanges(), 0u);
+}
+
+TEST_F(TestCommandInteraction, TestCommandSenderSuppressResponseFlow)
+{
+    mockCommandSenderDelegate.ResetCounter();
+    app::CommandSender commandSender(&mockCommandSenderDelegate, &GetExchangeManager(), /* aIsTimedRequest = */ false,
+                                     /* aSuppressResponse = */ true);
+
+    AddInvokeRequestData(&commandSender);
+    EXPECT_EQ(commandSender.SendCommandRequest(GetSessionBobToAlice()), CHIP_NO_ERROR);
+
+    DrainAndServiceIO();
+
+    // Since aSuppressResponse is true, the server will receive the request and suppress the response.
+    // Therefore, no response should be sent back to the client.
+    EXPECT_EQ(mockCommandSenderDelegate.onResponseCalledTimes, 0);
+    EXPECT_EQ(mockCommandSenderDelegate.onErrorCalledTimes, 0);
+    EXPECT_EQ(commandSender.GetInvokeResponseMessageCount(), 0u);
+
+    EXPECT_EQ(GetNumActiveCommandResponderObjects(), 0u);
+    EXPECT_EQ(GetExchangeManager().GetNumActiveExchanges(), 0u);
+}
+
+TEST_F(TestCommandInteraction, TestCommandSenderSuppressResponseSuppressStatusResponse)
+{
+
+    mockCommandSenderDelegate.ResetCounter();
+    app::CommandSender commandSender(&mockCommandSenderDelegate, &GetExchangeManager(), /* aIsTimedRequest = */ false,
+                                     /* aSuppressResponse = */ true);
+
+    chip::isCommandDispatched = false;
+    AddInvalidInvokeRequestData(&commandSender);
+    EXPECT_EQ(commandSender.SendCommandRequest(GetSessionBobToAlice()), CHIP_NO_ERROR);
+
+    DrainAndServiceIO();
+
+    EXPECT_FALSE(chip::isCommandDispatched);
+    EXPECT_EQ(mockCommandSenderDelegate.onResponseCalledTimes, 0);
+    EXPECT_EQ(mockCommandSenderDelegate.onFinalCalledTimes, 1);
+    // When suppressResponse is set to be true, any responses should be suppressed.
+    // The StatusResponse (if the status is not success) will not be sent.
+    EXPECT_EQ(mockCommandSenderDelegate.onErrorCalledTimes, 0);
+    EXPECT_EQ(commandSender.GetInvokeResponseMessageCount(), 0u);
     EXPECT_EQ(GetNumActiveCommandResponderObjects(), 0u);
     EXPECT_EQ(GetExchangeManager().GetNumActiveExchanges(), 0u);
 }

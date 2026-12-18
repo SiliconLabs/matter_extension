@@ -7,19 +7,15 @@ package: matter
 
 sdk_extension:
   - id: matter
-    version: "2.9.2"
+    version: "2.10.0"
     vendor: silabs
 
 component:
   - id: device_init
   - id: sl_main
   - id: clock_manager
-  - id: common_token_manager_dynamic
-    condition: [device_series_3]
-  - id: common_token_manager
-    condition: [device_series_3]
-
   - id: matter
+  - id: matter_subscription_persistence
   - id: matter_platform_mg
   - id: matter_ble
   - id: ot_stack_mtd
@@ -28,6 +24,8 @@ component:
   - id: matter_crypto
   - id: matter_gatt_static
   - id: matter_provision_default
+  - id: matter_use_ctm
+    condition: [matter_provision_default, device_series_3]
   - id: app_common
 
   - id: matter_access_control
@@ -50,7 +48,7 @@ component:
   # Optional feature
   - id: rail_util_pti
   - id: matter_shell
-  - id: matter_segger_rtt
+  - id: segger_rtt
   - id: matter_configuration_over_swo
   - id: matter_log_uart
   - id: matter_default_lcd_config
@@ -73,7 +71,7 @@ requires:
   - name: matter_drivers_series_2
     condition:
       - device_series_3
-      
+
 config_file:
   - path: ./config/sl_matter_sensor_config.h
     file_id: matter_sensor_config
@@ -162,6 +160,8 @@ configuration:
     value: 1
 
   # Default ICD configurations
+  - name: SL_ICD_ENABLE_SELECTIVE_SLEEP
+    value: 0
   - name: SL_IDLE_MODE_DURATION_S
     value: "1800"
   - name: SL_ACTIVE_MODE_DURATION_MS

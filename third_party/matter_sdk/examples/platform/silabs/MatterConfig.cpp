@@ -18,7 +18,9 @@
  */
 
 #include "AppConfig.h"
+#if !defined(SL_MATTER_CUSTOM_APPTASK) || !SL_MATTER_CUSTOM_APPTASK
 #include "BaseApplication.h"
+#endif // !SL_MATTER_CUSTOM_APPTASK
 #include <MatterConfig.h>
 #include <cmsis_os2.h>
 
@@ -32,27 +34,21 @@
 #include "em_burtc.h"
 #include "em_cmu.h"
 #include "em_emu.h"
+#include "sl_power_manager.h"
 #endif // defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1)
 #endif // CHIP_CONFIG_ENABLE_ICD_SERVER
 
 #include <sl_component_catalog.h>
+#if defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1) && defined(SL_CATALOG_SIMPLE_BUTTON_BTN0_PRESENT)
+#include "sl_gpio.h"
+#endif // defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1) && defined(SL_CATALOG_SIMPLE_BUTTON_BTN0_PRESENT)
 #ifdef SL_CATALOG_WATCHDOG_MANAGER_PRESENT
 #include <sl_watchdog_manager.h>
+#if defined(SL_CATALOG_POWER_MANAGER_PRESENT)
+#include "sl_hal_wdog.h"
+#include "sli_watchdog_manager.h"
+#endif // defined(SL_CATALOG_POWER_MANAGER_PRESENT)
 #endif // SL_CATALOG_WATCHDOG_MANAGER_PRESENT
-
-#ifdef SL_WIFI
-#include <platform/silabs/NetworkCommissioningWiFiDriver.h>
-#include <platform/silabs/wifi/WifiInterface.h> // nogncheck
-
-#if CHIP_CONFIG_ENABLE_ICD_SERVER
-#include <platform/silabs/wifi/icd/WifiSleepManager.h> // nogncheck
-
-#endif // CHIP_CONFIG_ENABLE_ICD_SERVER
-#endif // SL_WIFI
-
-#if defined(SL_MATTER_ENABLE_APP_SLEEP_MANAGER) && SL_MATTER_ENABLE_APP_SLEEP_MANAGER
-#include "ApplicationSleepManager.h"
-#endif // defined(SL_MATTER_ENABLE_APP_SLEEP_MANAGER) && SL_MATTER_ENABLE_APP_SLEEP_MANAGER
 
 #if defined(PW_RPC_ENABLED) && PW_RPC_ENABLED
 #include "Rpc.h"
@@ -76,9 +72,27 @@ static chip::DeviceLayer::Internal::Efr32PsaOperationalKeystore gOperationalKeys
 
 #include <app/InteractionModelEngine.h>
 #if !SL_MATTER_USE_CODE_DRIVEN_DATA_MODEL
+#include <app/util/config.h>
 #include <data-model-providers/codegen/Instance.h>
 #endif // !SL_MATTER_USE_CODE_DRIVEN_DATA_MODEL
+#if defined(MATTER_DM_PLUGIN_TIME_SYNCHRONIZATION_SERVER)
+#include "SilabsTimeSyncDelegate.h"
+#endif
+
+#if defined(SL_MATTER_ENABLE_CODEGEN_TIME_SYNC)
+#include <app/clusters/time-synchronization-server/CodegenIntegration.h>
+#include <app/static-cluster-config/TimeSynchronization.h>
+#endif
+
+#include "provision/ProvisionStorageReader.h"
+#if SL_MATTER_PROVISION_CHANNEL_ENABLED
+#include "provision/ProvisionChannel.h"
+#include "provision/ProvisionCrypto.h"
+#include "provision/ProvisionStorageWriter.h"
 #include <headers/ProvisionManager.h>
+#elif defined(SL_MATTER_ENABLE_MULTI_OTA_REQUESTOR) && SL_MATTER_ENABLE_MULTI_OTA_REQUESTOR
+#include "provision/ProvisionStorageWriter.h"
+#endif
 #include <platform/DefaultTimerDelegate.h>
 
 #ifdef SL_MATTER_TEST_EVENT_TRIGGER_ENABLED
@@ -134,11 +148,23 @@ using namespace ::chip::Credentials;
 using namespace chip::DeviceLayer::Silabs;
 using TimeTraceOperation = chip::Tracing::Silabs::TimeTraceOperation;
 
-#if !SL_MATTER_USE_CODE_DRIVEN_DATA_MODEL
 #ifdef SL_WIFI
+#include <platform/silabs/NetworkCommissioningWiFiDriver.h>
+#include <platform/silabs/wifi/WifiInterface.h> // nogncheck
+
+#if CHIP_CONFIG_ENABLE_ICD_SERVER
+#include <platform/silabs/wifi/icd/WifiSleepManager.h> // nogncheck
+
+#endif // CHIP_CONFIG_ENABLE_ICD_SERVER
+
+#if !SL_MATTER_USE_CODE_DRIVEN_DATA_MODEL
 Clusters::NetworkCommissioning::InstanceAndDriver<NetworkCommissioning::SlWiFiDriver> sWifiNetworkDriver(kRootEndpointId);
-#endif /* SL_WIFI */
 #endif // !SL_MATTER_USE_CODE_DRIVEN_DATA_MODEL
+#endif /* SL_WIFI */
+
+#if defined(SL_MATTER_ENABLE_APP_SLEEP_MANAGER) && SL_MATTER_ENABLE_APP_SLEEP_MANAGER
+#include "ApplicationSleepManager.h"
+#endif // defined(SL_MATTER_ENABLE_APP_SLEEP_MANAGER) && SL_MATTER_ENABLE_APP_SLEEP_MANAGER
 
 #if CHIP_ENABLE_OPENTHREAD
 #include <inet/EndPointStateOpenThread.h>
@@ -176,6 +202,7 @@ void UnlockOpenThreadTask(void)
 // ================================================================================
 CHIP_ERROR SilabsMatterConfig::InitOpenThread(void)
 {
+
     ReturnErrorOnFailure(ThreadStackMgr().InitThreadStack());
 
 #if CHIP_DEVICE_CONFIG_THREAD_FTD
@@ -202,6 +229,17 @@ CHIP_ERROR SilabsMatterConfig::InitOpenThread(void)
 
 namespace {
 
+#if defined(SL_MATTER_ENABLE_CODEGEN_TIME_SYNC)
+namespace TimeSync = Clusters::TimeSynchronization;
+
+static_assert(TimeSync::StaticApplicationConfig::kFixedClusterConfig.empty() ||
+                  !TimeSync::StaticApplicationConfig::kFixedClusterConfig[0].featureMap.Has(TimeSync::Feature::kTimeSyncClient) ||
+                  TIME_SYNC_ENABLE_TSC_FEATURE,
+              "TimeSyncClient requires time_sync_enable_tsc_feature=true");
+
+SilabsTimeSyncDelegate sTimeSyncDelegate;
+#endif
+
 constexpr uint32_t kMainTaskStackSize = (1024 * 5);
 // Task is dynamically allocated with max priority. This task gets deleted once the inits are completed.
 constexpr osThreadAttr_t kMainTaskAttr = { .name       = "main",
@@ -214,6 +252,54 @@ constexpr osThreadAttr_t kMainTaskAttr = { .name       = "main",
 osThreadId_t sMainTaskHandle;
 static chip::DeviceLayer::DeviceInfoProviderImpl gExampleDeviceInfoProvider;
 
+#if defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1)
+uint32_t sMatterEm4Duration = 0;
+bool sMatterEm4Pending      = false;
+
+void OnPowerManagerEnteringEm2(sl_power_manager_em_t, sl_power_manager_em_t)
+{
+    if (!sMatterEm4Pending)
+    {
+        return;
+    }
+
+    sMatterEm4Pending = false;
+
+    CMU_ClockSelectSet(cmuClock_EM4GRPACLK, cmuSelect_ULFRCO);
+    CMU_ClockEnable(cmuClock_BURTC, true);
+    CMU_ClockEnable(cmuClock_BURAM, true);
+
+    BURTC_Init_TypeDef burtcInit = BURTC_INIT_DEFAULT;
+    burtcInit.compare0Top        = true; // reset counter when counter reaches compare value
+    burtcInit.em4comp            = true; // BURTC compare interrupt wakes from EM4 (causes reset)
+    BURTC_Init(&burtcInit);
+
+    BURTC_CounterReset();
+    BURTC_CompareSet(0, sMatterEm4Duration);
+
+    BURTC_Enable(true);
+
+    EMU_EM4Init_TypeDef em4Init = EMU_EM4INIT_DEFAULT;
+    EMU_EM4Init(&em4Init);
+#if defined(SL_CATALOG_SIMPLE_BUTTON_BTN0_PRESENT)
+    // Button init already enabled the BTN0 EM4 wake pin. Keep that pin state through EM4.
+    sl_gpio_set_pin_em4_retention(true);
+#endif // SL_CATALOG_SIMPLE_BUTTON_BTN0_PRESENT
+    BURTC_CounterReset();
+
+    BURTC_IntClear(BURTC_IF_COMP);
+    BURTC_IntEnable(BURTC_IEN_COMP); // compare match
+    NVIC_EnableIRQ(BURTC_IRQn);
+    sl_power_manager_enter_em4();
+}
+
+sl_power_manager_em_transition_event_handle_t sEm4TransitionEventHandle;
+const sl_power_manager_em_transition_event_info_t sEm4TransitionEventInfo = {
+    .event_mask = SL_POWER_MANAGER_EVENT_TRANSITION_ENTERING_EM2,
+    .on_event   = OnPowerManagerEnteringEm2,
+};
+#endif // defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1)
+
 void ApplicationStart(void * unused)
 {
     CHIP_ERROR err = SilabsMatterConfig::InitMatter(BLE_DEV_NAME);
@@ -223,10 +309,9 @@ void ApplicationStart(void * unused)
     SILABS_TRACE_END(TimeTraceOperation::kMatterInit);
     SILABS_TRACE_BEGIN(TimeTraceOperation::kAppInit);
 
-    chip::DeviceLayer::PlatformMgr().LockChipStack();
-    // Initialize device attestation config
-    SetDeviceAttestationCredentialsProvider(&Provision::Manager::GetInstance().GetStorage());
-    chip::DeviceLayer::PlatformMgr().UnlockChipStack();
+#if defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1)
+    sl_power_manager_subscribe_em_transition_event(&sEm4TransitionEventHandle, &sEm4TransitionEventInfo);
+#endif // defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1)
 
     err = AppTask::GetAppTask().StartAppTask();
     if (err != CHIP_NO_ERROR)
@@ -251,6 +336,7 @@ void SilabsMatterConfig::AppInit()
 #endif // SL_WIFI
 
     TEMPORARY_RETURN_IGNORED GetPlatform().Init();
+
     sMainTaskHandle = osThreadNew(ApplicationStart, nullptr, &kMainTaskAttr);
     VerifyOrDie(sMainTaskHandle); // We can't proceed if the Main Task creation failed.
 
@@ -298,21 +384,38 @@ CHIP_ERROR SilabsMatterConfig::InitMatter(const char * appName)
 #endif // CHIP_CONFIG_ENABLE_ICD_SERVER
 #endif // SL_WIFI
 
+    // The reader owns its singleton instance because Matter stores these
+    // provider pointers for the lifetime of the application. It requires no
+    // Provision Core initialization and exposes no write capability.
+    auto & provisionStorageReader = Provision::ProvisionStorageReader::GetInstance();
+#if SL_MATTER_PROVISION_CHANNEL_ENABLED
+    auto & provisionManager       = Provision::Manager::GetInstance();
+    auto & provisionStorageWriter = Provision::ProvisionStorageWriter::GetInstance();
+#if defined(SLI_SI91X_MCU_INTERFACE) && SLI_SI91X_MCU_INTERFACE
+    ReturnErrorOnFailure(provisionStorageWriter.Initialize());
+#endif
+    provisionManager.SetStorageBackend(provisionStorageReader, &provisionStorageWriter);
+    provisionManager.SetCryptoProvider(Provision::ProvisionCrypto::GetInstance());
+    provisionManager.SetChannel(Provision::ProvisionChannel::GetInstance());
+    provisionManager.SetResetHandler([]() { GetPlatform().SoftwareReset(); });
+    ReturnErrorOnFailure(provisionManager.Init(false /*provisionByDefault*/));
+    ChipLogProgress(DeviceLayer, "Provision mode %s", provisionManager.IsProvisionRequired() ? "ENABLED" : "disabled");
+#elif defined(SL_MATTER_ENABLE_MULTI_OTA_REQUESTOR) && SL_MATTER_ENABLE_MULTI_OTA_REQUESTOR
+    ReturnErrorOnFailure(Provision::ProvisionStorageWriter::GetInstance().Initialize());
+#endif
+
     err = PlatformMgr().InitChipStack();
     VerifyOrReturnError(err == CHIP_NO_ERROR, err,
                         ChipLogError(DeviceLayer, "Failed to Init Chip Stack: %" CHIP_ERROR_FORMAT, err.Format()));
-
+#if CONFIG_NETWORK_LAYER_BLE
     err = chip::DeviceLayer::ConnectivityMgr().SetBLEDeviceName(appName);
     VerifyOrReturnError(err == CHIP_NO_ERROR, err,
                         ChipLogError(DeviceLayer, "Failed to Set BLE Device Name: %" CHIP_ERROR_FORMAT, err.Format()));
+#endif
 
-    // Provision Manager
-    Provision::Manager & provision = Provision::Manager::GetInstance();
-    ReturnErrorOnFailure(provision.Init());
-    SetDeviceInstanceInfoProvider(&provision.GetStorage());
-    SetCommissionableDataProvider(&provision.GetStorage());
-    SetDeviceAttestationCredentialsProvider(&provision.GetStorage());
-    ChipLogProgress(DeviceLayer, "Provision mode %s", provision.IsProvisionRequired() ? "ENABLED" : "disabled");
+    SetDeviceInstanceInfoProvider(&provisionStorageReader);
+    SetCommissionableDataProvider(&provisionStorageReader);
+    SetDeviceAttestationCredentialsProvider(&provisionStorageReader);
 
     // Create initParams with SDK example defaults here
     // TODO: replace with our own init param to avoid double allocation in examples
@@ -327,14 +430,12 @@ CHIP_ERROR SilabsMatterConfig::InitMatter(const char * appName)
     nativeParams.unlockCb              = UnlockOpenThreadTask;
     nativeParams.openThreadInstancePtr = chip::DeviceLayer::ThreadStackMgrImpl().OTInstance();
     initParams.endpointNativeParams    = static_cast<void *>(&nativeParams);
-#endif
-#if !SL_MATTER_USE_CODE_DRIVEN_DATA_MODEL
-#ifdef SL_WIFI
+#endif // CHIP_ENABLE_OPENTHREAD
+#if !SL_MATTER_USE_CODE_DRIVEN_DATA_MODEL && defined(SL_WIFI)
     // This must be initialized after InitWiFiStack and InitChipStack which enable communication between the TA an M4
     // This is required for TA nvm access used by the sWifiNetworkDriver.
     ReturnErrorOnFailure(sWifiNetworkDriver.Init());
-#endif
-#endif // !SL_MATTER_USE_CODE_DRIVEN_DATA_MODEL
+#endif // !SL_MATTER_USE_CODE_DRIVEN_DATA_MODEL && defined(SL_WIFI)
 
     // Verify if the platform is updated by reading the NVM3 config value. This needs to be done after the wifi network driver
     // initialization, as the 917 nvm is accessed through the TA, and the communication between the M4 and the TA is available at
@@ -355,8 +456,7 @@ CHIP_ERROR SilabsMatterConfig::InitMatter(const char * appName)
 
 #ifdef SL_MATTER_TEST_EVENT_TRIGGER_ENABLED
     static SilabsTestEventTriggerDelegate sTestEventTriggerDelegate;
-    TEMPORARY_RETURN_IGNORED sTestEventTriggerDelegate.Init(&provision.GetStorage());
-
+    TEMPORARY_RETURN_IGNORED sTestEventTriggerDelegate.Init(&provisionStorageReader);
     initParams.testEventTriggerDelegate = &sTestEventTriggerDelegate;
 #endif // SL_MATTER_TEST_EVENT_TRIGGER_ENABLED
 
@@ -386,12 +486,18 @@ CHIP_ERROR SilabsMatterConfig::InitMatter(const char * appName)
 #else
     initParams.dataModelProvider = CodegenDataModelProviderInstance(initParams.persistentStorageDelegate);
 #endif
-    initParams.appDelegate = &BaseApplication::sAppDelegate;
 
+#if !defined(SL_MATTER_CUSTOM_APPTASK) || !SL_MATTER_CUSTOM_APPTASK
+    initParams.appDelegate = &BaseApplication::sAppDelegate;
+#endif // !SL_MATTER_CUSTOM_APPTASK
     // This is needed by localization configuration cluster so we set it before the initialization
     gExampleDeviceInfoProvider.SetStorageDelegate(initParams.persistentStorageDelegate);
     chip::DeviceLayer::SetDeviceInfoProvider(&gExampleDeviceInfoProvider);
 
+#if defined(SL_MATTER_ENABLE_CODEGEN_TIME_SYNC)
+    // Directly constructed clusters receive this delegate through their startup configuration instead.
+    Clusters::TimeSynchronization::SetDefaultDelegate(&sTimeSyncDelegate);
+#endif
     // [sl-only]: Configure Wi-Fi App Sleep Manager
 #if defined(SL_MATTER_ENABLE_APP_SLEEP_MANAGER) && SL_MATTER_ENABLE_APP_SLEEP_MANAGER
     err = app::Silabs::ApplicationSleepManager::GetInstance()
@@ -431,39 +537,48 @@ CHIP_ERROR SilabsMatterConfig::InitMatter(const char * appName)
 
 #ifdef ENABLE_CHIP_SHELL
     chip::startShellTask();
-#endif
+#endif // ENABLE_CHIP_SHELL
 
     return CHIP_NO_ERROR;
 }
 
-#if defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1)
-void OnEM4Trigger(uint32_t duration)
-{
-    CMU_ClockSelectSet(cmuClock_EM4GRPACLK, cmuSelect_ULFRCO);
-    CMU_ClockEnable(cmuClock_BURTC, true);
-    CMU_ClockEnable(cmuClock_BURAM, true);
-
-    BURTC_Init_TypeDef burtcInit = BURTC_INIT_DEFAULT;
-    burtcInit.compare0Top        = true; // reset counter when counter reaches compare value
-    burtcInit.em4comp            = true; // BURTC compare interrupt wakes from EM4 (causes reset)
-    BURTC_Init(&burtcInit);
-
-    BURTC_CounterReset();
-    BURTC_CompareSet(0, duration);
-
-    BURTC_IntEnable(BURTC_IEN_COMP); // compare match
-    NVIC_EnableIRQ(BURTC_IRQn);
-    BURTC_Enable(true);
-    EMU_EM4Init_TypeDef em4Init = EMU_EM4INIT_DEFAULT;
-    EMU_EM4Init(&em4Init);
-    BURTC_CounterReset();
-    EMU_EnterEM4();
-}
-
-#endif // defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1)
 // ================================================================================
 // FreeRTOS Callbacks
 // ================================================================================
+
+#if defined(SL_CATALOG_WATCHDOG_MANAGER_PRESENT) && defined(SL_CATALOG_POWER_MANAGER_PRESENT)
+// [SL-TEMP]: In some cases, Watchdog can starve if the device remains in the idle task for long periods of time,
+// If frequent IRQ cause a EM2 to EM0 transition without a task context switch.
+// The following implementation of sl_matter_watchdog_pre_sleep and sl_matter_watchdog_post_sleep is a temporary solution to disable
+// the watchdog during sleep. The two functions are called from the FreeRTOS sleep hooks (directly, or through the EM4 hooks below).
+namespace {
+
+bool sWatchdogDisabledForSleep = false;
+} // namespace
+
+extern "C" void sl_matter_watchdog_pre_sleep(void)
+{
+    // Use the correct watchdog instance based on the watchdog count and on the clock selector.
+#if defined(WDOG_PRESENT) && (WDOG_COUNT > 1) && (defined(_CMU_WDOG1CLKCTRL_MASK) || !defined(_CMU_WDOG0CLKCTRL_MASK))
+    WDOG_TypeDef * const sWatchdog = WDOG1;
+#else
+    WDOG_TypeDef * const sWatchdog = WDOG0;
+#endif
+    // Leave a watchdog disabled elsewhere (e.g. during OTA image verification) untouched.
+    if (sl_hal_wdog_is_enabled(sWatchdog) && sli_watchdog_manager_hal_disable() == SL_STATUS_OK)
+    {
+        sWatchdogDisabledForSleep = true;
+    }
+}
+
+extern "C" void sl_matter_watchdog_post_sleep(void)
+{
+    VerifyOrReturn(sWatchdogDisabledForSleep);
+    sWatchdogDisabledForSleep = false;
+    (void) sli_watchdog_manager_hal_enable();
+    sli_watchdog_manager_platform_feed();
+}
+#endif // defined(SL_CATALOG_WATCHDOG_MANAGER_PRESENT) && defined(SL_CATALOG_POWER_MANAGER_PRESENT)
 
 #ifdef SL_CATALOG_WATCHDOG_MANAGER_PRESENT
 void sl_watchdog_manager_user_idle_hook(void)
@@ -478,8 +593,16 @@ extern "C" void vApplicationIdleHook(void)
 #endif // ((defined(SLI_SI91X_MCU_INTERFACE) && SLI_SI91X_MCU_INTERFACE) && CHIP_CONFIG_ENABLE_ICD_SERVER)
 }
 
-#if CHIP_CONFIG_ENABLE_ICD_SERVER
 #if defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1)
+extern "C" void sl_matter_em4_cancel(void)
+{
+#if defined(SL_CATALOG_WATCHDOG_MANAGER_PRESENT)
+    sl_matter_watchdog_post_sleep();
+#endif // defined(SL_CATALOG_WATCHDOG_MANAGER_PRESENT)
+    sMatterEm4Pending = false;
+}
+
+#if CHIP_CONFIG_ENABLE_ICD_SERVER
 
 #ifndef SL_MATTER_EM4_THRESHOLD_PERCENTAGE
 #define SL_MATTER_EM4_THRESHOLD_PERCENTAGE 90
@@ -493,14 +616,18 @@ extern "C" void sl_matter_em4_check(uint32_t expected_idle_time_ms)
     if (chip::ICDConfigurationData::GetInstance().GetICDMode() == chip::ICDConfigurationData::ICDMode::LIT)
     {
         uint32_t idleDuration_seconds = chip::ICDConfigurationData::GetInstance().GetModeBasedIdleModeDuration().count();
-        uint32_t threshold_ms         = idleDuration_seconds * SL_EM4_THRESHOLD_PERCENTAGE * 10;
+        uint32_t threshold_ms         = idleDuration_seconds * SL_MATTER_EM4_THRESHOLD_PERCENTAGE * 10;
         // Since the sleep timer will never match the actual idle time (hardware latency, etc), we set a threshold
         // Multiply by 10 to converts seconds into milliseconds (e.g. 90% of 1000sec in ms is 1000*90*10 = 900000ms)
         if (expected_idle_time_ms >= threshold_ms)
         {
-            OnEM4Trigger(expected_idle_time_ms);
+            sMatterEm4Duration = expected_idle_time_ms;
+            sMatterEm4Pending  = true;
         }
     }
+#if defined(SL_CATALOG_WATCHDOG_MANAGER_PRESENT)
+    sl_matter_watchdog_pre_sleep();
+#endif // defined(SL_CATALOG_WATCHDOG_MANAGER_PRESENT)
 }
-#endif // defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1)
 #endif // CHIP_CONFIG_ENABLE_ICD_SERVER
+#endif // defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1)

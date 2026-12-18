@@ -7,20 +7,18 @@ package: matter
 
 sdk_extension:
   - id: matter
-    version: "2.9.2"
+    version: "2.10.0"
     vendor: silabs
 
 component:
   - id: device_init
   - id: sl_main
   - id: clock_manager
-  - id: common_token_manager_dynamic
-    condition: [device_series_3]
-  - id: common_token_manager
-    condition: [device_series_3]
+  - id: watchdog_manager
   - id: matter_buttons
   - id: matter_leds
   - id: matter
+  - id: matter_subscription_persistence
   - id: matter_platform_mg
   - id: matter_ble
   - id: matter_thread
@@ -30,6 +28,8 @@ component:
   - id: matter_shell
   - id: matter_gatt_static
   - id: matter_provision_default
+  - id: matter_use_ctm
+    condition: [matter_provision_default, device_series_3]
   - id: matter_log_uart
 
   - id: matter_dishwasher
@@ -56,7 +56,7 @@ component:
   - id: matter_default_lcd_config
   # Override configuration for JTAG use
   - id: matter_configuration_over_swo
-  - id: matter_segger_rtt
+  - id: segger_rtt
 
 requires:
   # On Series 2 LCD and external flash run over USART, VCOM runs over EUSART
@@ -67,7 +67,7 @@ requires:
   - name: matter_drivers_series_2
     condition:
       - device_series_3
-      
+
 config_file:
   - path: ../../../../third_party/matter_sdk/examples/dishwasher-app/silabs/data_model/dishwasher-thread-app.zap
     directory: common

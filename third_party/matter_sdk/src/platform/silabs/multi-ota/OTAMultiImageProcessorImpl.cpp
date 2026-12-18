@@ -20,6 +20,9 @@
 #include <app/clusters/ota-requestor/OTARequestorInterface.h>
 #include <lib/support/BufferReader.h>
 #include <platform/DiagnosticDataProvider.h>
+#ifndef SLI_SI91X_MCU_INTERFACE
+#include <platform/silabs/BootloaderDfuCall.h>
+#endif
 #include <platform/silabs/multi-ota/OTAMultiImageProcessorImpl.h>
 
 using namespace chip::DeviceLayer;
@@ -34,8 +37,7 @@ extern "C" {
 #include <platform/silabs/platformAbstraction/SilabsPlatform.h>
 #else // This is not needed for the 917 SoC; it is required for EFR host applications
 #include "btl_interface.h"
-#include "sl_core.h" // For CORE_CRITICAL_SECTION
-#endif               // SLI_SI91X_MCU_INTERFACE
+#endif // SLI_SI91X_MCU_INTERFACE
 }
 
 namespace chip {
@@ -43,13 +45,14 @@ namespace DeviceLayer {
 namespace Silabs {
 namespace MultiOTA {
 
-CHIP_ERROR OTAMultiImageProcessorImpl::Init(OTADownloader * downloader)
+CHIP_ERROR OTAMultiImageProcessorImpl::Init(OTADownloader * downloader, Provision::IProvisionStorageWriter & storageWriter,
+                                            Provision::IProvisionCrypto & crypto)
 {
     VerifyOrReturnError(downloader != nullptr, CHIP_ERROR_INVALID_ARGUMENT);
 
     gImageProcessor.SetOTADownloader(downloader);
 
-    return OtaHookInit();
+    return OtaHookInit(storageWriter, crypto);
 }
 
 void OTAMultiImageProcessorImpl::Clear()
@@ -110,7 +113,7 @@ void OTAMultiImageProcessorImpl::HandlePrepareDownload(intptr_t context)
     ChipLogProgress(SoftwareUpdate, "HandlePrepareDownload: started");
 
 #ifndef SLI_SI91X_MCU_INTERFACE // This is not needed for the 917 SoC; it is required for EFR host applications
-    CORE_CRITICAL_SECTION(bootloader_init();)
+    WRAP_BL_DFU_CALL(bootloader_init())
 #endif
 
     imageProcessor->mParams.downloadedBytes = 0;
@@ -428,7 +431,7 @@ void OTAMultiImageProcessorImpl::HandleApply(intptr_t context)
 #ifdef SLI_SI91X_MCU_INTERFACE // 917 SoC reboot
     DeviceLayer::Silabs::GetPlatform().SoftwareReset();
 #else // EFR reboot
-    CORE_CRITICAL_SECTION(bootloader_rebootAndInstall();)
+    WRAP_BL_DFU_CALL(bootloader_rebootAndInstall())
 #endif
 }
 

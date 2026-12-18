@@ -1,0 +1,66 @@
+# Matter-over-Thread cases from the reduced Jenkins CI suite for brd4187c lighting (node 101).
+test_tc_commission:
+  # commissioning itself lives in shared _commission() helper
+  # these steps run the post-commissioning steps of this test case
+  steps:
+  - command: chip-tool descriptor read device-type-list 101 0xFFFF
+    expect: '\bEndpoint:[ \t]+[0-9]+\b'
+  - command: chip-tool descriptor read server-list 101 0
+    list: {}
+    expect: '\[[0-9]+\]:[ \t]+[0-9]+\b'
+  - command: chip-tool descriptor read server-list 101 1
+    list: {}
+    expect: '\[[0-9]+\]:[ \t]+[0-9]+\b'
+  - command: chip-tool accesscontrol read feature-map 101 0
+    expect: '(?m)\bFeatureMap:[ \t]*[0-9]+[ \t]*\r?$'
+test_tc_i_2_02:
+  steps:
+  - command: chip-tool identify read identify-type 101 1
+    value: {min: 0, max: 5}
+  - command: chip-tool identify identify 60 101 1
+  - command: chip-tool identify read identify-time 101 1
+    value: {min: 45, max: 60}
+  - command: sleep 10
+  - command: chip-tool identify read identify-time 101 1
+    value: {min: 30, max: 50}
+  - command: chip-tool identify identify 0 101 1
+    expect: status = 0x00 \(SUCCESS\)
+  - command: chip-tool identify read identify-time 101 1
+    value: {equals: 0}
+  - command: chip-tool identify write identify-time 15 101 1
+    expect: status = 0x00 \(SUCCESS\)
+  - command: sleep 15
+  - command: chip-tool identify read identify-time 101 1
+    value: {min: 0, max: 5}
+test_tc_cnet_4_22:
+  steps:
+  - command: chip-tool networkcommissioning scan-networks 101 0 --Breadcrumb 1
+    expect: 'ScanNetworksResponse:'
+  - command: chip-tool generalcommissioning read breadcrumb 101 0
+    value: {equals: 1}
+  - command: chip-tool networkcommissioning scan-networks 101 0 --Breadcrumb 2
+    expect: 'ScanNetworksResponse:'
+  - command: chip-tool generalcommissioning read breadcrumb 101 0
+    value: {equals: 2}
+  - command: chip-tool networkcommissioning scan-networks 101 0 --Breadcrumb 3
+    expect: 'ScanNetworksResponse:'
+  - command: chip-tool generalcommissioning read breadcrumb 101 0
+    value: {equals: 3}
+test_tc_cnet_4_06:
+  steps:
+  - command: chip-tool networkcommissioning read networks 101 0
+    extract:
+      thread_net_id: NetworkID:\s*(?:hex:)?([0-9A-Fa-f]+)
+  - command: chip-tool descriptor read server-list 101 0
+    list: {contains: [49]}
+    skip_unless: true
+  - command: chip-tool networkcommissioning read feature-map 101 0
+    expect: '(?m)\bFeatureMap:[ \t]*[0-9]+[ \t]*\r?$'
+    value: {equals: 2}
+    skip_unless: true
+  - command: chip-tool networkcommissioning add-or-update-thread-network hex:{thread_net_id} 101 0 --Breadcrumb 1
+    expect_status: FAILSAFE_REQUIRED
+  - command: chip-tool networkcommissioning remove-network hex:{thread_net_id} 101 0 --Breadcrumb 1
+    expect_status: FAILSAFE_REQUIRED
+  - command: chip-tool networkcommissioning connect-network hex:{thread_net_id} 101 0 --Breadcrumb 1
+    expect_status: FAILSAFE_REQUIRED

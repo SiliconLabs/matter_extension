@@ -19,6 +19,7 @@
 #include "sl_component_catalog.h"
 #include <ChipShellCollection.h>
 #include <cmsis_os2.h>
+#include <cstring>
 #include <lib/core/CHIPCore.h>
 #include <lib/shell/Engine.h>
 #include <lib/shell/commands/Help.h>
@@ -28,7 +29,12 @@
 #include "sl_cli_config.h"
 #include "sli_cli_io.h"
 #include <lib/support/StringBuilder.h>
-#endif
+#endif // SL_CATALOG_CLI_PRESENT
+#ifdef SL_WIFI
+#include <lib/shell/commands/WiFi.h>
+#include <platform/CHIPDeviceLayer.h>
+#include <platform/silabs/NetworkCommissioningWiFiDriver.h>
+#endif // SL_WIFI
 
 using namespace ::chip;
 using Shell::Engine;
@@ -39,7 +45,7 @@ using Shell::streamer_printf;
 namespace {
 
 constexpr uint32_t kShellProcessFlag   = 1;
-constexpr uint32_t kShellTaskStackSize = 2048;
+constexpr uint32_t kShellTaskStackSize = 1024;
 uint8_t shellTaskStack[kShellTaskStackSize];
 osThread_t shellTaskControlBlock;
 constexpr osThreadAttr_t kShellTaskAttr = { .name       = "shell",
@@ -158,7 +164,7 @@ CHIP_ERROR WatchdogCommandHandler(int argc, char ** argv)
 
 CHIP_ERROR ForceWatchdogStarvation([[maybe_unused]] int argc, [[maybe_unused]] char ** argv)
 {
-    streamer_printf(streamer_get(), "Watchdog being starved, expect a reboot\r\n");
+    streamer_printf(streamer_get(), "Watchdog starvation started\r\n");
     while (1)
     {
         __NOP();
@@ -194,6 +200,10 @@ void startShellTask()
     cmd_otcli_init();
 #endif
 
+#ifdef SL_WIFI
+    Shell::SetWiFiDriver(DeviceLayer::NetworkCommissioning::SlWiFiDriver::GetInstance());
+#endif // SL_WIFI
+
 #ifdef SL_CATALOG_CLI_PRESENT
     cmdSilabsInit();
 #endif
@@ -203,6 +213,7 @@ void startShellTask()
 #endif // SL_CATALOG_WATCHDOG_MANAGER_PRESENT && SL_MATTER_TEST_WATCHDOG
 
     MemoryShellCommands::RegisterCommands();
+
     shellTaskHandle = osThreadNew(MatterShellTask, nullptr, &kShellTaskAttr);
     VerifyOrDie(shellTaskHandle);
 }

@@ -25,11 +25,15 @@
 #include <platform/internal/CHIPDeviceLayerInternal.h>
 
 #include <crypto/CHIPCryptoPAL.h>
-#include <platform/FreeRTOS/SystemTimeSupport.h>
 #include <platform/KeyValueStoreManager.h>
 #include <platform/PlatformManager.h>
 #include <platform/internal/GenericPlatformManagerImpl_CMSISOS.ipp>
 #include <platform/silabs/DiagnosticDataProviderImpl.h>
+#if SLI_SI91X_MCU_INTERFACE
+#include <platform/FreeRTOS/SystemTimeSupport.h>
+#else
+#include <platform/silabs/SystemTimeSupport.h>
+#endif
 
 #include <lib/core/ErrorStr.h>
 #include <platform/PlatformError.h>
@@ -195,14 +199,11 @@ void HandleWFXSystemEvent(sl_wfx_generic_message_t * eventData)
 
     ChipDeviceEvent event;
     memset(&event, 0, sizeof(event));
-    event.Type = DeviceEventType::kWFXSystemEvent;
+    event.Type = DeviceEventType::kPlatformSLEvent;
 
     switch (eventData->header.id)
     {
-// TODO: Work around until we unify the data structures behind a Matter level common structure
-#if WF200_WIFI
-    case SL_WFX_STARTUP_IND_ID:
-#endif
+
     case to_underlying(WifiInterface::WifiEvent::kStartUp):
         memcpy(&event.Platform.event.WFXSystemEvent.data.startupEvent, eventData,
                sizeof(event.Platform.event.WFXSystemEvent.data.startupEvent));

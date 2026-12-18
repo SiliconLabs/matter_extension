@@ -28,9 +28,16 @@
 #include <lib/support/CodeUtils.h>
 #include <lib/support/SafeInt.h>
 
+#include <mbedtls/version.h>
+
+// mbedtls/ecp.h (mbedtls_ecp_* symbols) is only used by the legacy non-PSA path
+// and became private in mbedTLS 4.1.0, so include it only before 4.1.0.
+#if (MBEDTLS_VERSION_NUMBER < 0x04010000)
+#include <mbedtls/ecp.h>
+#endif // (MBEDTLS_VERSION_NUMBER < 0x04010000)
+
 #include <mbedtls/oid.h>
 #include <mbedtls/pk.h>
-#include <mbedtls/version.h>
 #include <mbedtls/x509.h>
 
 #if (MBEDTLS_VERSION_NUMBER >= 0x04000000)
@@ -957,10 +964,8 @@ CHIP_ERROR ExtractSerialNumberFromX509Cert(const ByteSpan & certificate, Mutable
 
     p   = mbed_cert.CHIP_CRYPTO_PAL_PRIVATE_X509(serial).CHIP_CRYPTO_PAL_PRIVATE_X509(p);
     len = mbed_cert.CHIP_CRYPTO_PAL_PRIVATE_X509(serial).CHIP_CRYPTO_PAL_PRIVATE_X509(len);
-    VerifyOrExit(len <= serialNumber.size(), error = CHIP_ERROR_BUFFER_TOO_SMALL);
 
-    memcpy(serialNumber.data(), p, len);
-    serialNumber.reduce_size(len);
+    SuccessOrExit(error = StripDerIntegerSignByte(ByteSpan(p, len), serialNumber));
 
 exit:
     _log_mbedTLS_error(result);

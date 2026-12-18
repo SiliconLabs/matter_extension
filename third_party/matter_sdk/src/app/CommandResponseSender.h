@@ -175,6 +175,10 @@ private:
 
     void SendStatusResponse(Protocols::InteractionModel::Status aStatus)
     {
+        // Suppress the response for groupcast or when SuppressResponse is set.
+        VerifyOrReturn(!mCommandHandler.IsGroupRequest() && !mCommandHandler.IsResponseSuppressed(),
+                       ChipLogDetail(DataManagement, "Response suppressed, skipping status: " ChipLogFormatIMStatus,
+                                     ChipLogValueIMStatus(aStatus)));
         TEMPORARY_RETURN_IGNORED StatusResponse::Send(aStatus, mExchangeCtx.Get(), /*aExpectResponse = */ false);
     }
 

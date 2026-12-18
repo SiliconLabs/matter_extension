@@ -15,10 +15,15 @@
  *    See the License for the specific language governing permissions and
  *    limitations under the License.
  */
+#include "sl_component_catalog.h"
+#ifdef SL_CATALOG_WATCHDOG_MANAGER_PRESENT
+#include <sli_watchdog_manager.h>
+#endif // SL_CATALOG_WATCHDOG_MANAGER_PRESENT
 
+#include <platform/silabs/BootloaderDfuCall.h>
+#include <platform/silabs/BootloaderError.h>
 #include <platform/silabs/multi-ota/OTAFirmwareProcessor.h>
 #include <platform/silabs/multi-ota/OTAMultiImageProcessorImpl.h>
-#include <platform/silabs/BootloaderError.h>
 
 #include <app/clusters/ota-requestor/OTARequestorInterface.h>
 
@@ -28,7 +33,6 @@
 
 extern "C" {
 #include "btl_interface.h"
-#include "sl_core.h"
 }
 
 /// No error, operation OK
@@ -102,7 +106,7 @@ CHIP_ERROR OTAFirmwareProcessor::ProcessInternal(ByteSpan & block)
                 return CHIP_ERROR_CANCELLED;
             }
 #endif // SL_BTLCTRL_MUX
-            CORE_CRITICAL_SECTION(err = bootloader_eraseWriteStorage(mSlotId, mWriteOffset, writeBuffer, kAlignmentBytes);)
+            WRAP_BL_DFU_CALL(err = bootloader_eraseWriteStorage(mSlotId, mWriteOffset, writeBuffer, kAlignmentBytes))
 #if SL_BTLCTRL_MUX
             err = sl_wfx_host_post_bootloader_spi_transfer();
             if (err != SL_STATUS_OK)
@@ -146,7 +150,17 @@ CHIP_ERROR OTAFirmwareProcessor::ApplyAction()
         return SL_GENERIC_OTA_ERROR;
     }
 #endif // SL_BTLCTRL_MUX
-    CORE_CRITICAL_SECTION(err = bootloader_verifyImage(mSlotId, NULL);)
+
+    LockRadioProcessing();
+#ifdef SL_CATALOG_WATCHDOG_MANAGER_PRESENT
+    sli_watchdog_manager_hal_disable(); // Disable the watchdog to avoid it from triggering during the verifyImage call.
+#endif                                  // SL_CATALOG_WATCHDOG_MANAGER_PRESENT
+    WRAP_BL_DFU_CALL(err = bootloader_verifyImage(mSlotId, NULL))
+#ifdef SL_CATALOG_WATCHDOG_MANAGER_PRESENT
+    sli_watchdog_manager_hal_enable(); // Re-enable the watchdog.
+#endif                                 // SL_CATALOG_WATCHDOG_MANAGER_PRESENT
+    UnlockRadioProcessing();
+
     if (err != SL_BOOTLOADER_OK)
     {
         LogBootloaderApiError("bootloader_verifyImage", static_cast<int32_t>(err));
@@ -163,7 +177,9 @@ CHIP_ERROR OTAFirmwareProcessor::ApplyAction()
         return SL_GENERIC_OTA_ERROR;
     }
 
-    CORE_CRITICAL_SECTION(err = bootloader_setImageToBootload(mSlotId);)
+    LockRadioProcessing();
+    WRAP_BL_DFU_CALL(err = bootloader_setImageToBootload(mSlotId))
+    UnlockRadioProcessing();
     if (err != SL_BOOTLOADER_OK)
     {
         LogBootloaderApiError("bootloader_setImageToBootload", static_cast<int32_t>(err));
@@ -215,7 +231,7 @@ CHIP_ERROR OTAFirmwareProcessor::FinalizeAction()
             return SL_GENERIC_OTA_ERROR;
         }
 #endif // SL_BTLCTRL_MUX
-        CORE_CRITICAL_SECTION(err = bootloader_eraseWriteStorage(mSlotId, mWriteOffset, writeBuffer, kAlignmentBytes);)
+        WRAP_BL_DFU_CALL(err = bootloader_eraseWriteStorage(mSlotId, mWriteOffset, writeBuffer, kAlignmentBytes))
 #if SL_BTLCTRL_MUX
         err = sl_wfx_host_post_bootloader_spi_transfer();
         if (err != SL_STATUS_OK)

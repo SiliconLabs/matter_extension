@@ -65,13 +65,19 @@ static_library("efr32") {
     "${silabs_platform_dir}/SilabsConfig.cpp",
     "${silabs_platform_dir}/SilabsConfig.h",
     "${silabs_platform_dir}/SystemPlatformConfig.h",
+    "${silabs_platform_dir}/SystemTimeSupport.cpp",
+    "${silabs_platform_dir}/SystemTimeSupport.h",
     "${silabs_platform_dir}/platformAbstraction/GsdkSpam.cpp",
     "${silabs_platform_dir}/platformAbstraction/SilabsPlatform.cpp",
     "${silabs_platform_dir}/platformAbstraction/SilabsPlatform.h",
     "${silabs_platform_dir}/platformAbstraction/SilabsPlatformBase.h",
-    "../../FreeRTOS/SystemTimeSupport.cpp",
     "../../SingletonConfigurationManager.cpp",
   ]
+
+  if (silabs_family == "efr32mg24" || silabs_family == "efr32mg26" ||
+      silabs_family == "mgm24") {
+    sources += [ "../Nvm3LockOverride.cpp" ]
+  }
 
   public_deps = [
     "${chip_root}/src/platform:platform_base",
@@ -174,6 +180,7 @@ static_library("efr32") {
     public_deps += [ "${silabs_platform_dir}/multi-ota:multi-ota-efr32" ]
   } else if (chip_enable_ota_requestor) {
     sources += [
+      "${silabs_platform_dir}/BootloaderDfuCall.h",
       "${silabs_platform_dir}/BootloaderError.cpp",
       "${silabs_platform_dir}/OTAImageProcessorImpl.h",
       "OTAImageProcessorImpl.cpp",

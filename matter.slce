@@ -1,5 +1,5 @@
 id: matter
-version: 2.9.2
+version: 2.10.0
 description: "Matter extension for Simplicity SDK Suite"
 label: "Silicon Labs Matter"
 vendor: silabs
@@ -16,10 +16,13 @@ component_path:
   - path: slc/component/matter-platform/nvm3
   - path: slc/component/matter-platform/bluetooth
   - path: slc/component/matter-platform/display
+  - path: slc/component/matter-platform/generator-firmware
   - path: slc/component/matter-platform/device-attestation-credentials
   - path: slc/component/matter-platform/low-power
   - path: slc/component/matter-platform/logging
+  - path: slc/component/matter-platform/cpc
   - path: slc/component/matter-platform/crypto
+  - path: slc/component/matter-platform/mmic
   - path: slc/component/matter-platform/ota
   - path: slc/component/matter-platform/segger
   - path: slc/component/matter-platform/shell
@@ -45,4 +48,4 @@ component_path:
   - path: slc/component/sdk-content/zap
 documentation:
   - docset: matter
-    version: 2.9.2
+    version: 2.10.0

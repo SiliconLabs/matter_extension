@@ -1,0 +1,25 @@
+id: matter_em2
+label: Low Power Mode
+description: >
+  Dictates exclusion of files to enable low-power mode. This component removes
+  Matter Shell, Matter CLI, QR Code, and LCD.
+package: matter
+category: Matter|Platform|Low-power
+quality: production
+metadata:
+  sbom:
+    license: Zlib
+provides:
+  - name: matter_em2
+requires:
+  - name: si91x_debug_uc
+    condition: [matter_platform_siwx917]
+conflicts:
+  - name: matter_shell
+  - name: matter_thread_cli
+  - name: matter_default_lcd_config
+  - name: matter_qr_code
+  - name: matter_lcd
+  - name: matter_lcd_917SOC
+  - name: matter_log_uart
+  - name: matter_uart

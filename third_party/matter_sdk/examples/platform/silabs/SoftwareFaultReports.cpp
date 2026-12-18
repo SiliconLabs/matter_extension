@@ -17,10 +17,13 @@
  */
 
 #include "SoftwareFaultReports.h"
-#include "FreeRTOSConfig.h"
 #include "silabs_utils.h"
+#if !SL_MATTER_USE_CODE_DRIVEN_DATA_MODEL
+#include <app/util/config.h>
+#endif
 #ifdef MATTER_DM_PLUGIN_SOFTWARE_DIAGNOSTICS_SERVER
 #include <app/clusters/software-diagnostics-server/software-fault-listener.h>
+#include <app/util/attribute-storage.h>
 #endif // MATTER_DM_PLUGIN_SOFTWARE_DIAGNOSTICS_SERVER
 
 #include <cinttypes>
@@ -29,6 +32,10 @@
 #include <lib/support/CodeUtils.h>
 #include <platform/CHIPDeviceLayer.h>
 #include <platform/DiagnosticDataProvider.h>
+
+// Needed for vApplicationStackOverflowHook
+#include <FreeRTOS.h>
+#include <task.h>
 
 // Macro to flush UART TX queue if enabled
 #if SILABS_LOG_OUT_UART
@@ -71,16 +78,15 @@ void OnSoftwareFaultEventHandler(const char * faultRecordString)
     EnabledEndpointsWithServerCluster enabledEndpoints(SoftwareDiagnostics::Id);
     VerifyOrReturn(enabledEndpoints.begin() != enabledEndpoints.end());
 
-    TaskStatus_t taskDetails;
-    TaskHandle_t taskHandle = xTaskGetCurrentTaskHandle();
-    vTaskGetInfo(taskHandle, &taskDetails, pdFALSE, eInvalid);
+    osThreadId_t threadId = osThreadGetId();
+    const char * taskName = (threadId != nullptr) ? osThreadGetName(threadId) : nullptr;
 
     char threadName[kMaxThreadNameLength + 1];
-    Platform::CopyString(threadName, taskDetails.pcTaskName);
+    Platform::CopyString(threadName, (taskName != nullptr) ? taskName : "");
 
     SoftwareDiagnostics::Events::SoftwareFault::Type softwareFault;
     softwareFault.name.SetValue(CharSpan::fromCharString(threadName));
-    softwareFault.id = taskDetails.xTaskNumber;
+    softwareFault.id = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(threadId));
     softwareFault.faultRecording.SetValue(ByteSpan(Uint8::from_const_char(faultRecordString), strlen(faultRecordString)));
 
     TEMPORARY_RETURN_IGNORED SystemLayer().ScheduleLambda(
@@ -88,7 +94,7 @@ void OnSoftwareFaultEventHandler(const char * faultRecordString)
     // Allow some time for the Fault event to be sent as the next action after exiting this function
     // is typically an assert or reboot.
     // Depending on the task at fault, it is possible the event can't be transmitted.
-    osDelay(pdMS_TO_TICKS(1000));
+    osDelay(osKernelGetTickFreq());
 #endif // MATTER_DM_PLUGIN_SOFTWARE_DIAGNOSTICS_SERVER
 }
 
@@ -106,7 +112,7 @@ extern "C" void halInternalAssertFailed(const char * filename, int linenumber)
     ChipLogError(NotSpecified, "%s", faultMessage);
     SILABS_UART_FLUSH();
 #endif // SILABS_LOG_ENABLED
-    configASSERT((volatile void *) NULL);
+    __disable_irq();
 }
 #endif
 
@@ -164,7 +170,7 @@ extern "C" __attribute__((used)) void debugHardfault(uint32_t * sp)
     SILABS_UART_FLUSH();
 #endif // SILABS_LOG_ENABLED
 
-    configASSERTNULL(NULL);
+    __disable_irq();
 }
 
 /*
@@ -198,8 +204,7 @@ alignas(4) static const uint32_t kFaultMagicUsage __attribute__((used)) = 0x5553
 #if (__CORTEX_M >= 23U)
 alignas(4) static const uint32_t kFaultMagicSecure __attribute__((used)) = 0x53434654; // 'SCFT'
 #endif
-alignas(4) static const uint32_t kFaultMagicDbg __attribute__((used))  = 0x44424D4E; // 'DBMN'
-alignas(4) static const uint32_t kFaultMagicWdog __attribute__((used)) = 0x57444F47; // 'WDOG'
+alignas(4) static const uint32_t kFaultMagicDbg __attribute__((used)) = 0x44424D4E; // 'DBMN'
 
 #ifndef SL_CATALOG_ZIGBEE_STACK_COMMON_PRESENT
 extern "C" __attribute__((used, naked)) void HardFault_Handler(void)
@@ -230,11 +235,6 @@ extern "C" __attribute__((used, naked)) void DebugMon_Handler(void)
 }
 #endif // !SL_CATALOG_ZIGBEE_STACK_COMMON_PRESENT
 
-extern "C" __attribute__((used, naked)) void WDOG0_IRQHandler(void)
-{
-    SILABS_ASM_STORE_FAULT_ID_AND_BRANCH(kFaultMagicWdog);
-}
-
 extern "C" void vApplicationMallocFailedHook(void)
 {
     /* Called if a call to pvPortMalloc() fails because there is insufficient
@@ -250,7 +250,7 @@ extern "C" void vApplicationMallocFailedHook(void)
     Silabs::OnSoftwareFaultEventHandler(faultMessage);
 
     /* Force an assert. */
-    configASSERT((volatile void *) NULL);
+    __disable_irq();
 }
 /*-----------------------------------------------------------*/
 
@@ -270,7 +270,7 @@ extern "C" void vApplicationStackOverflowHook(TaskHandle_t pxTask, char * pcTask
     Silabs::OnSoftwareFaultEventHandler(faultMessage);
 
     /* Force an assert. */
-    configASSERT((volatile void *) NULL);
+    __disable_irq();
 }
 
 extern "C" void vApplicationTickHook(void) {}

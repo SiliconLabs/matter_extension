@@ -15,6 +15,7 @@
  *    See the License for the specific language governing permissions and
  *    limitations under the License.
  */
+#include <optional>
 #include <utility>
 
 #include <app-common/zap-generated/cluster-objects.h>
@@ -33,12 +34,14 @@
 #include <lib/core/TLV.h>
 #include <lib/core/TLVDebug.h>
 #include <lib/core/TLVUtilities.h>
+#include <lib/support/Defer.h>
 #include <lib/support/TestGroupData.h>
 #include <lib/support/TestPersistentStorageDelegate.h>
 #include <lib/support/tests/ExtraPwTestMacros.h>
 #include <messaging/ExchangeContext.h>
 #include <messaging/Flags.h>
 #include <pw_unit_test/framework.h>
+#include <transport/GroupSession.h>
 
 namespace {
 
@@ -75,7 +78,7 @@ const MockNodeConfig & TestMockNodeConfig()
                 Clusters::UnitTesting::Attributes::Boolean::Id,
                 Clusters::UnitTesting::Attributes::Int16u::Id,
                 Clusters::UnitTesting::Attributes::ListFabricScoped::Id,
-                Clusters::UnitTesting::Attributes::ListStructOctetString::Id,
+                MockAttributeConfig(Clusters::UnitTesting::Attributes::ListStructOctetString::Id, ZCL_ARRAY_ATTRIBUTE_TYPE),
             }),
         }),
         MockEndpointConfig(kMockEndpoint1, {
@@ -161,18 +164,32 @@ public:
         PreencodedTLV, // Encoding using WriteClient::PutPreencodedAttribute()
     };
 
+    enum class ListWriteTermination
+    {
+        kSessionReleased,
+        kUnexpectedStatusResponse,
+        kMalformedNextChunk,
+        kFinalChunk,
+    };
+
+    void TestListWriteTermination(ListWriteTermination termination);
+
     void TestWriteClient();
     void TestWriteClientGroup();
     void TestWriteHandlerReceiveInvalidMessage();
+    void TestWriteHandlerListWriteEndAfterExchangeRelease();
     void TestWriteHandlerReceiveEmptyWriteRequest();
     void TestWriteInvalidMessage1();
     void TestWriteInvalidMessage2();
     void TestWriteInvalidMessage3();
     void TestWriteInvalidMessage4();
+    void TestWriteInvalidMessage5();
+    void TestWriteClientSuppressResponseFlowWithInvalidAttribute();
 
     static void AddAttributeDataIB(WriteClient & aWriteClient, EncodingMethod encoding);
+    static void AddInvalidAttributeDataIB(WriteClient & aWriteClient, EncodingMethod encoding);
     static void AddAttributeStatus(WriteHandler & aWriteHandler);
-    static void GenerateWriteRequest(bool aIsTimedWrite, System::PacketBufferHandle & aPayload);
+    static void GenerateWriteRequest(bool aIsTimedWrite, System::PacketBufferHandle & aPayload, bool aIncludeFlags = true);
     static void GenerateWriteResponse(System::PacketBufferHandle & aPayload);
 
 private:
@@ -235,6 +252,53 @@ public:
     CHIP_ERROR mError = CHIP_NO_ERROR;
 };
 
+namespace {
+
+enum class ListWriteEndState
+{
+    kNotObserved,
+    kNoExchange,
+    kExchangeWithoutSession,
+    kExchangeWithSession,
+};
+
+// Records list-write notifications and the exchange state visible during teardown.
+class ListWriteNotificationProvider : public TestImCustomDataModel
+{
+public:
+    void ListAttributeWriteNotification(const ConcreteAttributePath & path, DataModel::ListWriteOperation operation,
+                                        FabricIndex accessingFabric) override
+    {
+        mNotificationCount++;
+        mLastPath      = path;
+        mLastOperation = operation;
+        mLastFabric    = accessingFabric;
+
+        if (operation != DataModel::ListWriteOperation::kListWriteBegin && mExchangeHolder != nullptr)
+        {
+            const auto * exchange = mExchangeHolder->Get();
+            if (exchange == nullptr)
+            {
+                mListWriteEndState = ListWriteEndState::kNoExchange;
+            }
+            else
+            {
+                mListWriteEndState = exchange->HasSessionHandle() ? ListWriteEndState::kExchangeWithSession
+                                                                  : ListWriteEndState::kExchangeWithoutSession;
+            }
+        }
+    }
+
+    const Messaging::ExchangeHolder * mExchangeHolder = nullptr;
+    ListWriteEndState mListWriteEndState              = ListWriteEndState::kNotObserved;
+    uint32_t mNotificationCount                       = 0;
+    std::optional<ConcreteAttributePath> mLastPath;
+    DataModel::ListWriteOperation mLastOperation = DataModel::ListWriteOperation::kListWriteBegin;
+    FabricIndex mLastFabric                      = kUndefinedFabricIndex;
+};
+
+} // namespace
+
 void TestWriteInteraction::AddAttributeDataIB(WriteClient & aWriteClient, EncodingMethod encoding = EncodingMethod::Standard)
 {
     AttributePathParams attributePathParams;
@@ -274,6 +338,45 @@ void TestWriteInteraction::AddAttributeDataIB(WriteClient & aWriteClient, Encodi
     }
 }
 
+void TestWriteInteraction::AddInvalidAttributeDataIB(WriteClient & aWriteClient, EncodingMethod encoding)
+{
+    AttributePathParams attributePathParams;
+    bool attributeValue              = true;
+    attributePathParams.mEndpointId  = kTestEndpointId;
+    attributePathParams.mClusterId   = Clusters::UnitTesting::Id;
+    attributePathParams.mAttributeId = 9999; // Invalid attribute ID
+
+    switch (encoding)
+    {
+    case EncodingMethod::Standard:
+
+        EXPECT_EQ(aWriteClient.EncodeAttribute(attributePathParams, attributeValue), CHIP_NO_ERROR);
+        break;
+
+    case EncodingMethod::PreencodedTLV:
+
+        // Encode AttributeData into TLV
+        uint8_t buffer[5];
+        TLV::TLVWriter writer;
+        writer.Init(buffer, sizeof(buffer));
+        TLV::TLVType outerContainer;
+
+        EXPECT_EQ(CHIP_NO_ERROR, writer.StartContainer(TLV::AnonymousTag(), TLV::kTLVType_Structure, outerContainer));
+        EXPECT_EQ(CHIP_NO_ERROR, writer.PutBoolean(TLV::ContextTag(1), attributeValue));
+        EXPECT_EQ(CHIP_NO_ERROR, writer.EndContainer(outerContainer));
+
+        // Put Preencoded Data into AttributeDataIB
+        TLV::TLVReader reader;
+        reader.Init(buffer, writer.GetLengthWritten());
+        EXPECT_SUCCESS(reader.Next());
+        EXPECT_EQ(aWriteClient.PutPreencodedAttribute(ConcreteDataAttributePath(attributePathParams.mEndpointId,
+                                                                                attributePathParams.mClusterId,
+                                                                                attributePathParams.mAttributeId),
+                                                      reader),
+                  CHIP_NO_ERROR);
+    }
+}
+
 void TestWriteInteraction::AddAttributeStatus(WriteHandler & aWriteHandler)
 {
     ConcreteAttributePath attributePath(2, 3, 4);
@@ -281,14 +384,17 @@ void TestWriteInteraction::AddAttributeStatus(WriteHandler & aWriteHandler)
     EXPECT_EQ(aWriteHandler.AddStatus(attributePath, Protocols::InteractionModel::Status::Success), CHIP_NO_ERROR);
 }
 
-void TestWriteInteraction::GenerateWriteRequest(bool aIsTimedWrite, System::PacketBufferHandle & aPayload)
+void TestWriteInteraction::GenerateWriteRequest(bool aIsTimedWrite, System::PacketBufferHandle & aPayload, bool aIncludeFlags)
 {
     System::PacketBufferTLVWriter writer;
     writer.Init(std::move(aPayload));
 
     WriteRequestMessage::Builder writeRequestBuilder;
     EXPECT_EQ(writeRequestBuilder.Init(&writer), CHIP_NO_ERROR);
-    writeRequestBuilder.TimedRequest(aIsTimedWrite);
+    if (aIncludeFlags)
+    {
+        writeRequestBuilder.TimedRequest(aIsTimedWrite);
+    }
     EXPECT_EQ(writeRequestBuilder.GetError(), CHIP_NO_ERROR);
     AttributeDataIBs::Builder & attributeDataIBsBuilder = writeRequestBuilder.CreateWriteRequests();
     EXPECT_EQ(writeRequestBuilder.GetError(), CHIP_NO_ERROR);
@@ -457,6 +563,281 @@ TEST_F(TestWriteInteraction, TestWriteHandler)
             EXPECT_EQ(rm->TestGetCountRetransTable(), 0);
         }
     }
+}
+
+TEST_F(TestWriteInteraction, TestWriteHandlerUnicastRejectsMissingTimedRequest)
+{
+    using namespace Protocols::InteractionModel;
+
+    // The interaction model revision is not bumped, so unicast must still carry TimedRequest.
+    app::WriteHandler writeHandler;
+    System::PacketBufferHandle buf = System::PacketBufferHandle::New(System::PacketBuffer::kMaxSize);
+
+    EXPECT_SUCCESS(writeHandler.Init(chip::app::InteractionModelEngine::GetInstance()->GetDataModelProvider(),
+                                     chip::app::InteractionModelEngine::GetInstance()));
+
+    GenerateWriteRequest(/* aIsTimedWrite = */ false, buf, /* aIncludeFlags = */ false);
+
+    TestExchangeDelegate delegate;
+    Messaging::ExchangeContext * exchange = NewExchangeToBob(&delegate);
+
+    EXPECT_EQ(writeHandler.OnWriteRequest(exchange, std::move(buf), /* aIsTimedWrite = */ false), Status::InvalidAction);
+
+    DrainAndServiceIO();
+}
+
+TEST_F(TestWriteInteraction, TestWriteHandlerGroupcastMissingTimedRequestIsFalse)
+{
+    using namespace Protocols::InteractionModel;
+
+    // Groupcast may omit SuppressResponse and TimedRequest; a missing field is FALSE.
+    for (bool transactionIsTimed : { false, true })
+    {
+        app::WriteHandler writeHandler;
+        System::PacketBufferHandle buf = System::PacketBufferHandle::New(System::PacketBuffer::kMaxSize);
+
+        EXPECT_SUCCESS(writeHandler.Init(chip::app::InteractionModelEngine::GetInstance()->GetDataModelProvider(),
+                                         chip::app::InteractionModelEngine::GetInstance()));
+
+        GenerateWriteRequest(/* aIsTimedWrite = */ false, buf, /* aIncludeFlags = */ false);
+
+        TestExchangeDelegate delegate;
+        Transport::IncomingGroupSession incomingSession(GetFriendsGroupId(), GetBobFabricIndex(), GetBobFabric()->GetNodeId());
+        SessionHandle incomingGroupSession(incomingSession);
+        Messaging::ExchangeContext * exchange = GetExchangeManager().NewContext(incomingGroupSession, &delegate);
+        ASSERT_NE(exchange, nullptr);
+
+        Status status = writeHandler.OnWriteRequest(exchange, std::move(buf), transactionIsTimed);
+        EXPECT_EQ(status, transactionIsTimed ? Status::TimedRequestMismatch : Status::Success);
+
+        DrainAndServiceIO();
+    }
+}
+
+TEST_F_FROM_FIXTURE(TestWriteInteraction, TestWriteHandlerListWriteEndAfterExchangeRelease)
+{
+    using namespace Protocols::InteractionModel;
+
+    ListWriteNotificationProvider provider;
+    WriteHandler writeHandler;
+    auto cleanup = MakeDefer([&] {
+        writeHandler.Close();
+        DrainAndServiceIO();
+    });
+    const AttributePathParams attributePath(kTestEndpointId, Clusters::UnitTesting::Id,
+                                            Clusters::UnitTesting::Attributes::ListStructOctetString::Id);
+    const ConcreteAttributePath concretePath(attributePath.mEndpointId, attributePath.mClusterId, attributePath.mAttributeId);
+
+    for (const bool toBob : { true, false })
+    {
+        ASSERT_SUCCESS(writeHandler.Init(&provider, InteractionModelEngine::GetInstance()));
+        TestWriteClientCallback writeCallback;
+        WriteClient writeClient(&GetExchangeManager(), &writeCallback, NullOptional);
+        ASSERT_SUCCESS(writeClient.EncodeAttribute(attributePath, DataModel::List<uint8_t>()));
+        ASSERT_SUCCESS(writeClient.FinalizeMessage(true /* aHasMoreChunks */));
+        ASSERT_FALSE(writeClient.mChunks.IsNull());
+
+        TestExchangeDelegate delegate;
+        Messaging::ExchangeContext * exchange = toBob ? NewExchangeToBob(&delegate) : NewExchangeToAlice(&delegate);
+        ASSERT_NE(exchange, nullptr);
+        const FabricIndex fabricIndex = exchange->GetSessionHandle()->GetFabricIndex();
+        ASSERT_NE(fabricIndex, kUndefinedFabricIndex);
+        ASSERT_EQ(fabricIndex, toBob ? GetAliceFabricIndex() : GetBobFabricIndex());
+        const uint32_t notificationCount = provider.mNotificationCount;
+
+        ASSERT_EQ(writeHandler.OnWriteRequest(exchange, writeClient.mChunks.PopHead(), false /* aIsTimedWrite */), Status::Success);
+        ASSERT_FALSE(writeHandler.IsFree());
+        ASSERT_TRUE(writeHandler.mProcessingAttributePath.HasValue());
+        ASSERT_TRUE(writeHandler.mStateFlags.Has(WriteHandler::StateBits::kProcessingAttributeIsList));
+        EXPECT_EQ(writeHandler.GetAccessingFabricIndex(), fabricIndex);
+        EXPECT_EQ(provider.mNotificationCount, notificationCount + 1);
+        EXPECT_EQ(provider.mLastPath, concretePath);
+        EXPECT_EQ(provider.mLastOperation, DataModel::ListWriteOperation::kListWriteBegin);
+        EXPECT_EQ(provider.mLastFabric, fabricIndex);
+
+        writeHandler.mExchangeCtx.Release();
+        ASSERT_EQ(writeHandler.mExchangeCtx.Get(), nullptr);
+        writeHandler.Close();
+
+        EXPECT_EQ(provider.mNotificationCount, notificationCount + 2);
+        EXPECT_EQ(provider.mLastPath, concretePath);
+        EXPECT_EQ(provider.mLastOperation, DataModel::ListWriteOperation::kListWriteFailure);
+        EXPECT_EQ(provider.mLastFabric, fabricIndex);
+        EXPECT_FALSE(writeHandler.mProcessingAttributePath.HasValue());
+        EXPECT_TRUE(writeHandler.IsFree());
+        EXPECT_EQ(writeHandler.GetAccessingFabricIndex(), kUndefinedFabricIndex);
+
+        writeHandler.Close();
+        EXPECT_EQ(provider.mNotificationCount, notificationCount + 2);
+        DrainAndServiceIO();
+        EXPECT_EQ(GetExchangeManager().GetReliableMessageMgr()->TestGetCountRetransTable(), 0);
+    }
+}
+
+void TestWriteInteraction::TestListWriteTermination(ListWriteTermination termination)
+{
+    using namespace Protocols::InteractionModel;
+
+    ListWriteNotificationProvider provider;
+    WriteHandler writeHandler;
+    provider.mExchangeHolder          = &writeHandler.mExchangeCtx;
+    const auto initialMessagesToDrop  = GetLoopback().mNumMessagesToDrop;
+    const auto initialMessagesToAllow = GetLoopback().mNumMessagesToAllowBeforeDropping;
+    const auto initialDroppedMessages = GetLoopback().mDroppedMessageCount;
+    auto restoreLoopback              = MakeDefer([&] {
+        GetLoopback().mNumMessagesToDrop                = initialMessagesToDrop;
+        GetLoopback().mNumMessagesToAllowBeforeDropping = initialMessagesToAllow;
+        GetLoopback().mDroppedMessageCount              = initialDroppedMessages;
+    });
+    auto cleanup                      = MakeDefer([&] {
+        provider.mExchangeHolder = &writeHandler.mExchangeCtx;
+        writeHandler.Close();
+        DrainAndServiceIO();
+    });
+    const AttributePathParams attributePath(kTestEndpointId, Clusters::UnitTesting::Id,
+                                            Clusters::UnitTesting::Attributes::ListStructOctetString::Id);
+    const ConcreteAttributePath concretePath(attributePath.mEndpointId, attributePath.mClusterId, attributePath.mAttributeId);
+
+    for (const bool toBob : { true, false })
+    {
+        ASSERT_SUCCESS(writeHandler.Init(&provider, InteractionModelEngine::GetInstance()));
+        if (termination == ListWriteTermination::kSessionReleased)
+        {
+            // Drop the response so queued traffic cannot enter a recreated test session with the fixture's reused keys.
+            GetLoopback().mNumMessagesToDrop                = 1;
+            GetLoopback().mNumMessagesToAllowBeforeDropping = 0;
+        }
+        TestWriteClientCallback writeCallback;
+        WriteClient writeClient(&GetExchangeManager(), &writeCallback, NullOptional);
+        ASSERT_SUCCESS(writeClient.EncodeAttribute(attributePath, DataModel::List<uint8_t>()));
+        ASSERT_SUCCESS(writeClient.FinalizeMessage(true /* aHasMoreChunks */));
+        ASSERT_FALSE(writeClient.mChunks.IsNull());
+
+        TestExchangeDelegate delegate;
+        Messaging::ExchangeContext * exchange = toBob ? NewExchangeToBob(&delegate) : NewExchangeToAlice(&delegate);
+        ASSERT_NE(exchange, nullptr);
+        const FabricIndex fabricIndex = exchange->GetSessionHandle()->GetFabricIndex();
+        ASSERT_EQ(fabricIndex, toBob ? GetAliceFabricIndex() : GetBobFabricIndex());
+        const uint32_t notificationCount = provider.mNotificationCount;
+
+        ASSERT_EQ(writeHandler.OnWriteRequest(exchange, writeClient.mChunks.PopHead(), false /* aIsTimedWrite */), Status::Success);
+        ASSERT_FALSE(writeHandler.IsFree());
+        ASSERT_TRUE(writeHandler.mProcessingAttributePath.HasValue());
+        ASSERT_TRUE(writeHandler.mStateFlags.Has(WriteHandler::StateBits::kProcessingAttributeIsList));
+        ASSERT_TRUE(exchange->IsResponseExpected());
+        ASSERT_FALSE(exchange->IsSendExpected());
+        ASSERT_EQ(writeHandler.mExchangeCtx.Get(), exchange);
+        EXPECT_EQ(provider.mNotificationCount, notificationCount + 1);
+        EXPECT_EQ(provider.mLastPath, concretePath);
+        EXPECT_EQ(provider.mLastOperation, DataModel::ListWriteOperation::kListWriteBegin);
+        EXPECT_EQ(provider.mLastFabric, fabricIndex);
+
+        if (termination == ListWriteTermination::kSessionReleased)
+        {
+            if (toBob)
+            {
+                ExpireSessionAliceToBob();
+            }
+            else
+            {
+                ExpireSessionBobToAlice();
+            }
+        }
+        else
+        {
+            PayloadHeader payloadHeader;
+            System::PacketBufferHandle payload;
+            if (termination == ListWriteTermination::kFinalChunk)
+            {
+                WriteClient finalWriteClient(&GetExchangeManager(), &writeCallback, NullOptional);
+                ASSERT_SUCCESS(finalWriteClient.EncodeAttribute(attributePath, DataModel::List<uint8_t>()));
+                ASSERT_SUCCESS(finalWriteClient.FinalizeMessage(false /* aHasMoreChunks */));
+                ASSERT_FALSE(finalWriteClient.mChunks.IsNull());
+                payload = finalWriteClient.mChunks.PopHead();
+                payloadHeader.SetMessageType(MsgType::WriteRequest);
+            }
+            else
+            {
+                payload = System::PacketBufferHandle::New(kMaxSecureSduLengthBytes);
+                ASSERT_FALSE(payload.IsNull());
+                if (termination == ListWriteTermination::kUnexpectedStatusResponse)
+                {
+                    System::PacketBufferTLVWriter writer;
+                    writer.Init(std::move(payload));
+                    StatusResponseMessage::Builder response;
+                    ASSERT_SUCCESS(response.Init(&writer));
+                    response.Status(Status::Success);
+                    ASSERT_SUCCESS(response.GetError());
+                    ASSERT_SUCCESS(writer.Finalize(&payload));
+                    payloadHeader.SetMessageType(MsgType::StatusResponse);
+                }
+                else
+                {
+                    payloadHeader.SetMessageType(MsgType::WriteRequest);
+                }
+            }
+
+            const auto session = exchange->GetSessionHandle();
+            PacketHeader packetHeader;
+            packetHeader.SetSessionId(session->AsSecureSession()->GetLocalSessionId())
+                .SetSessionType(Header::SessionType::kUnicastSession);
+            payloadHeader.SetExchangeID(exchange->GetExchangeId()).SetInitiator(!exchange->IsInitiator());
+
+            GetExchangeManager().GetReliableMessageMgr()->ClearRetransTable(exchange);
+            static_cast<SessionMessageDelegate &>(GetExchangeManager())
+                .OnMessageReceived(packetHeader, payloadHeader, session, SessionMessageDelegate::DuplicateMessage::No,
+                                   std::move(payload));
+        }
+
+        const bool completed = termination == ListWriteTermination::kFinalChunk;
+        EXPECT_EQ(provider.mNotificationCount, notificationCount + 2);
+        EXPECT_EQ(provider.mLastPath, concretePath);
+        EXPECT_EQ(provider.mLastOperation,
+                  completed ? DataModel::ListWriteOperation::kListWriteSuccess : DataModel::ListWriteOperation::kListWriteFailure);
+        EXPECT_EQ(provider.mLastFabric, fabricIndex);
+        ListWriteEndState expectedState = ListWriteEndState::kNoExchange;
+        if (completed)
+        {
+            expectedState = ListWriteEndState::kExchangeWithSession;
+        }
+        else if (termination == ListWriteTermination::kSessionReleased)
+        {
+            expectedState = ListWriteEndState::kExchangeWithoutSession;
+        }
+        EXPECT_EQ(provider.mListWriteEndState, expectedState);
+        EXPECT_FALSE(writeHandler.mProcessingAttributePath.HasValue());
+        EXPECT_TRUE(writeHandler.IsFree());
+        EXPECT_EQ(writeHandler.GetAccessingFabricIndex(), kUndefinedFabricIndex);
+
+        writeHandler.Close();
+        EXPECT_EQ(provider.mNotificationCount, notificationCount + 2);
+        DrainAndServiceIO();
+        EXPECT_EQ(GetExchangeManager().GetReliableMessageMgr()->TestGetCountRetransTable(), 0);
+        if (termination == ListWriteTermination::kSessionReleased)
+        {
+            ASSERT_SUCCESS(toBob ? CreateSessionAliceToBob() : CreateSessionBobToAlice());
+        }
+    }
+}
+
+TEST_F(TestWriteInteraction, ListWriteFailureAfterSessionRelease)
+{
+    TestListWriteTermination(ListWriteTermination::kSessionReleased);
+}
+
+TEST_F(TestWriteInteraction, ListWriteFailureAfterUnexpectedStatusResponse)
+{
+    TestListWriteTermination(ListWriteTermination::kUnexpectedStatusResponse);
+}
+
+TEST_F(TestWriteInteraction, ListWriteFailureAfterMalformedNextChunk)
+{
+    TestListWriteTermination(ListWriteTermination::kMalformedNextChunk);
+}
+
+TEST_F(TestWriteInteraction, ListWriteSuccessAfterFinalChunk)
+{
+    TestListWriteTermination(ListWriteTermination::kFinalChunk);
 }
 
 TEST_F(TestWriteInteraction, TestWriteRoundtripWithClusterObjects)
@@ -678,6 +1059,88 @@ TEST_F(TestWriteInteraction, TestWriteRoundtrip)
         EXPECT_EQ(callback.mOnDoneCalled, 1);
         // By now we should have closed all exchanges and sent all pending acks, so
         // there should be no queued-up things in the retransmit table.
+        EXPECT_EQ(rm->TestGetCountRetransTable(), 0);
+
+        engine->Shutdown();
+    }
+}
+
+TEST_F(TestWriteInteraction, TestWriteClientSuppressResponseFlow)
+{
+    for (EncodingMethod encodingMethod : { EncodingMethod::Standard, EncodingMethod::PreencodedTLV })
+    {
+        Messaging::ReliableMessageMgr * rm = GetExchangeManager().GetReliableMessageMgr();
+        // Shouldn't have anything in the retransmit table when starting the test.
+        EXPECT_EQ(rm->TestGetCountRetransTable(), 0);
+
+        TestWriteClientCallback callback;
+        auto * engine = chip::app::InteractionModelEngine::GetInstance();
+        EXPECT_EQ(engine->Init(&GetExchangeManager(), &GetFabricTable(), app::reporting::GetDefaultReportScheduler()),
+                  CHIP_NO_ERROR);
+
+        app::WriteClient writeClient(engine->GetExchangeManager(), &callback, Optional<uint16_t>::Missing(),
+                                     /* aSuppressResponse = */ true);
+
+        AddAttributeDataIB(writeClient, encodingMethod);
+
+        EXPECT_EQ(callback.mOnSuccessCalled, 0);
+        EXPECT_EQ(callback.mOnErrorCalled, 0);
+        EXPECT_EQ(callback.mOnDoneCalled, 0);
+
+        EXPECT_EQ(writeClient.SendWriteRequest(GetSessionBobToAlice()), CHIP_NO_ERROR);
+
+        DrainAndServiceIO();
+
+        // Since aSuppressResponse is true, the server will receive the request and suppress the response.
+        // Therefore, no response should be sent back to the client.
+        EXPECT_EQ(callback.mOnSuccessCalled, 0);
+        EXPECT_EQ(callback.mOnErrorCalled, 0);
+        EXPECT_EQ(callback.mOnDoneCalled, 1);
+        EXPECT_EQ(rm->TestGetCountRetransTable(), 0);
+
+        engine->Shutdown();
+    }
+}
+
+TEST_F_FROM_FIXTURE(TestWriteInteraction, TestWriteClientSuppressResponseFlowWithInvalidAttribute)
+{
+    for (EncodingMethod encodingMethod : { EncodingMethod::Standard, EncodingMethod::PreencodedTLV })
+    {
+        Messaging::ReliableMessageMgr * rm = GetExchangeManager().GetReliableMessageMgr();
+        // Shouldn't have anything in the retransmit table when starting the test.
+        EXPECT_EQ(rm->TestGetCountRetransTable(), 0);
+
+        TestWriteClientCallback callback;
+        auto * engine = chip::app::InteractionModelEngine::GetInstance();
+        EXPECT_EQ(engine->Init(&GetExchangeManager(), &GetFabricTable(), app::reporting::GetDefaultReportScheduler()),
+                  CHIP_NO_ERROR);
+
+        app::WriteClient writeClient(engine->GetExchangeManager(), &callback, Optional<uint16_t>::Missing(),
+                                     /* aSuppressResponse */ true);
+
+        AddInvalidAttributeDataIB(writeClient, encodingMethod);
+
+        EXPECT_EQ(callback.mOnSuccessCalled, 0);
+        EXPECT_EQ(callback.mOnErrorCalled, 0);
+        EXPECT_EQ(callback.mOnDoneCalled, 0);
+
+        GetLoopback().mSentMessageCount = 0;
+
+        EXPECT_EQ(writeClient.SendWriteRequest(GetSessionBobToAlice()), CHIP_NO_ERROR);
+
+        DrainAndServiceIO();
+
+        // Since suppressResponse is true, the server will receive the request, process it, find the attribute is invalid,
+        // but it will suppress any response, including a StatusResponse.
+        // The client's OnDone should be called.
+        EXPECT_EQ(callback.mOnSuccessCalled, 0);
+        EXPECT_EQ(callback.mOnErrorCalled, 0);
+        EXPECT_EQ(callback.mOnDoneCalled, 1);
+
+        // The client sends 1 message (WriteRequest). The server receives it and sends 1 message back (MRP Ack).
+        // No StatusResponse should be sent.
+        EXPECT_EQ(GetLoopback().mSentMessageCount, 2u);
+
         EXPECT_EQ(rm->TestGetCountRetransTable(), 0);
 
         engine->Shutdown();
@@ -1128,6 +1591,79 @@ TEST_F_FROM_FIXTURE(TestWriteInteraction, TestWriteInvalidMessage4)
     // TODO: Check that the server gets the right status..
     // Client sents status report with invalid action, server's exchange has been closed, so it just sends an MRP ack.
     EXPECT_EQ(GetLoopback().mSentMessageCount, 2u);
+
+    engine->Shutdown();
+    ExpireSessionAliceToBob();
+    ExpireSessionBobToAlice();
+    EXPECT_SUCCESS(CreateSessionAliceToBob());
+    EXPECT_SUCCESS(CreateSessionBobToAlice());
+}
+
+// Write Client sends a chunked write request, receives an unexpected status response message (Busy) after sending the first chunk.
+TEST_F_FROM_FIXTURE(TestWriteInteraction, TestWriteInvalidMessage5)
+{
+    Messaging::ReliableMessageMgr * rm = GetExchangeManager().GetReliableMessageMgr();
+    // Shouldn't have anything in the retransmit table when starting the test.
+    EXPECT_EQ(rm->TestGetCountRetransTable(), 0);
+
+    TestWriteClientCallback callback;
+    auto * engine = chip::app::InteractionModelEngine::GetInstance();
+    EXPECT_EQ(engine->Init(&GetExchangeManager(), &GetFabricTable(), app::reporting::GetDefaultReportScheduler()), CHIP_NO_ERROR);
+
+    // Reserve buffer to trigger chunking
+    app::WriteClient writeClient(engine->GetExchangeManager(), &callback, Optional<uint16_t>::Missing(),
+                                 static_cast<uint16_t>(kMaxSecureSduLengthBytes - 60) /* reserved buffer size */);
+
+    app::AttributePathParams attributePath(2, 3, 4);
+    constexpr uint8_t kTestListLength = 10;
+    ByteSpan list[kTestListLength];
+
+    EXPECT_EQ(writeClient.EncodeAttribute(attributePath, app::DataModel::List<ByteSpan>(list, kTestListLength)), CHIP_NO_ERROR);
+    EXPECT_TRUE(writeClient.IsWriteRequestChunked());
+
+    EXPECT_EQ(callback.mOnSuccessCalled, 0);
+    EXPECT_EQ(callback.mOnErrorCalled, 0);
+    EXPECT_EQ(callback.mOnDoneCalled, 0);
+
+    GetLoopback().mSentMessageCount                 = 0;
+    GetLoopback().mNumMessagesToDrop                = 1;
+    GetLoopback().mNumMessagesToAllowBeforeDropping = 1;
+    GetLoopback().mDroppedMessageCount              = 0;
+    EXPECT_EQ(writeClient.SendWriteRequest(GetSessionBobToAlice()), CHIP_NO_ERROR);
+    DrainAndServiceIO();
+
+    EXPECT_EQ(GetLoopback().mSentMessageCount, 2u);
+    EXPECT_EQ(GetLoopback().mDroppedMessageCount, 1u);
+
+    System::PacketBufferHandle msgBuf = System::PacketBufferHandle::New(kMaxSecureSduLengthBytes);
+    EXPECT_FALSE(msgBuf.IsNull());
+    System::PacketBufferTLVWriter writer;
+    writer.Init(std::move(msgBuf));
+    StatusResponseMessage::Builder response;
+    EXPECT_SUCCESS(response.Init(&writer));
+    response.Status(Protocols::InteractionModel::Status::Busy);
+    EXPECT_EQ(writer.Finalize(&msgBuf), CHIP_NO_ERROR);
+    PayloadHeader payloadHeader;
+    payloadHeader.SetExchangeID(0);
+    payloadHeader.SetMessageType(chip::Protocols::InteractionModel::MsgType::StatusResponse);
+
+    // Since we are dropping packets, things are not getting acked.  Set up
+    // our MRP state to look like what it would have looked like if the
+    // packet had not gotten dropped.
+    PretendWeGotReplyFromServer(*this, writeClient.mExchangeCtx.Get());
+
+    GetLoopback().mSentMessageCount                 = 0;
+    GetLoopback().mNumMessagesToDrop                = 0;
+    GetLoopback().mNumMessagesToAllowBeforeDropping = 0;
+    GetLoopback().mDroppedMessageCount              = 0;
+    EXPECT_EQ(writeClient.OnMessageReceived(writeClient.mExchangeCtx.Get(), payloadHeader, std::move(msgBuf)),
+              CHIP_IM_GLOBAL_STATUS(Busy));
+    DrainAndServiceIO();
+    EXPECT_EQ(callback.mError, CHIP_IM_GLOBAL_STATUS(Busy));
+
+    EXPECT_EQ(callback.mOnSuccessCalled, 0);
+    EXPECT_EQ(callback.mOnErrorCalled, 1);
+    EXPECT_EQ(callback.mOnDoneCalled, 1);
 
     engine->Shutdown();
     ExpireSessionAliceToBob();

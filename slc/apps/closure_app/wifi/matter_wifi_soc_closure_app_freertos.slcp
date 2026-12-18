@@ -7,15 +7,16 @@ package: matter
 
 sdk_extension:
   - id: matter
-    version: "2.9.2"
+    version: "2.10.0"
     vendor: silabs
   - id: wiseconnect3_sdk
-    version: "4.1.2"
+    version: "4.2.0"
     vendor: silabs
 
 component:
   - id: matter_leds
   - id: matter
+  - id: matter_subscription_persistence
   - id: matter_wifi_ble
   - id: matter_crypto_tinycrypt_siwx917
   - id: matter_wifi
@@ -30,6 +31,7 @@ component:
   - id: matter_general_commissioning
   - id: matter_general_diagnostics
   - id: matter_group_key_mgmt
+  - id: matter_groupcast
   - id: matter_identify
   - id: matter_network_commissioning
   - id: matter_operational_credentials

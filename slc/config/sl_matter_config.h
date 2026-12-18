@@ -24,10 +24,10 @@
 #endif
 
 // <q SILABS_LOG_ENABLED> Enable Silabs specific log used in matter
-// <i> Default: 1
+// <i> Default: 0
 // <i> Enables Silicon Labs platform-specific logging within the Matter stack
 #ifndef SILABS_LOG_ENABLED
-#define SILABS_LOG_ENABLED 1
+#define SILABS_LOG_ENABLED 0
 #endif
 
 // <q HARD_FAULT_LOG_ENABLE> Enable hard fault logging
@@ -68,6 +68,11 @@
 // <i> Maximum number of Key-Value Store (KVS) entries for persistent storage
 #define KVS_MAX_ENTRIES 511
 
+// <o SL_MATTER_KVS_CLEANUP_TASK_SIZE> KVS Cleanup Task Size
+// <i> Default: 1536
+// <i> Stack size for the KVS cleanup task
+#define SL_MATTER_KVS_CLEANUP_TASK_SIZE 1536
+
 // <q CHIP_CONFIG_SYNCHRONOUS_REPORTS_ENABLED> Synchronous Reports
 // <i> Default: 0
 #define CHIP_CONFIG_SYNCHRONOUS_REPORTS_ENABLED 0
@@ -76,6 +81,19 @@
 // <i> Default: 2000
 #ifndef SL_MATTER_DEFERRED_ATTRIBUTE_STORE_DELAY_MS
 #define SL_MATTER_DEFERRED_ATTRIBUTE_STORE_DELAY_MS 2000
+#endif
+
+// <q SL_MATTER_WATCHDOG_OWNERSHIP> SL Watchdog Ownership
+// <i> Default: 1 in debug, 0 in release
+// <i> Controls what takes ownership of the watchdog:
+// <i>  0: Default Watchdog behaviour. Customers can configure and implement their own starve callback.
+// <i>  1: The SL Matter stack disables the automatic reset on starvation and implements the starve callback.
+#ifndef SL_MATTER_WATCHDOG_OWNERSHIP
+#ifdef NDEBUG
+#define SL_MATTER_WATCHDOG_OWNERSHIP 0
+#else
+#define SL_MATTER_WATCHDOG_OWNERSHIP 1
+#endif // NDEBUG
 #endif
 
 // <<< end of configuration section >>>

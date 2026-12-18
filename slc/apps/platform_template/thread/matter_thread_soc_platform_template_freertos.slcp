@@ -7,19 +7,16 @@ package: matter
 
 sdk_extension:
   - id: matter
-    version: "2.9.2"
+    version: "2.10.0"
     vendor: silabs
 
 component:
   - id: device_init
   - id: sl_main
   - id: clock_manager
-  - id: common_token_manager_dynamic
-    condition: [device_series_3]
-  - id: common_token_manager
-    condition: [device_series_3]
-    
+  - id: watchdog_manager
   - id: matter
+  - id: matter_subscription_persistence
   - id: matter_platform_mg
   - id: matter_ble
   - id: matter_thread
@@ -27,6 +24,8 @@ component:
   - id: matter_crypto
   - id: matter_gatt_static
   - id: matter_provision_default
+  - id: matter_use_ctm
+    condition: [matter_provision_default, device_series_3]
   - id: matter_platform_template
 
   - id: app_common
@@ -49,7 +48,7 @@ component:
   - id: matter_thread_network_diagnostics
   - id: matter_time_format_localization
   - id: matter_configuration_over_swo
-  - id: matter_segger_rtt
+  - id: segger_rtt
     # ICD configurations
   - id: matter_test_event_trigger
     condition: [matter_icd_core]
@@ -152,6 +151,9 @@ configuration:
     value: 1
 
   # Default ICD configurations
+  - name: SL_ICD_ENABLE_SELECTIVE_SLEEP
+    value: 0
+    condition: [matter_icd_core]
   - name: CHIP_CONFIG_ENABLE_ICD_LIT
     value: 1
     condition: [matter_icd_core]

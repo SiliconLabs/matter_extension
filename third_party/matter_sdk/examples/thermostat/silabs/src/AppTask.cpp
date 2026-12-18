@@ -23,10 +23,10 @@
 #include "CustomerAppTask.h"
 #include "ThermostatConfig.h"
 
-#ifdef DISPLAY_ENABLED
+#if SL_MATTER_DISPLAY_ENABLED
 #include "ThermostatUI.h"
 #include "lcd.h"
-#endif // DISPLAY_ENABLED
+#endif // SL_MATTER_DISPLAY_ENABLED
 
 #include <app-common/zap-generated/attributes/Accessors.h>
 #include <app-common/zap-generated/callback.h>
@@ -35,7 +35,6 @@
 #include <app-common/zap-generated/ids/Clusters.h>
 #include <app/clusters/thermostat-server/ThermostatCluster.h>
 #include <app/server/Server.h>
-#include <thermostat-delegate-impl.h>
 #include <app/util/attribute-storage.h>
 #include <cmsis_os2.h>
 #include <lib/support/CodeUtils.h>
@@ -44,6 +43,8 @@
 #include <platform/CHIPDeviceLayer.h>
 #include <platform/PlatformError.h>
 #include <platform/silabs/platformAbstraction/SilabsPlatform.h>
+#include <sl_cmsis_os2_common.h>
+#include <thermostat-delegate-impl.h>
 
 #if defined(SL_MATTER_USE_SI70XX_SENSOR) && SL_MATTER_USE_SI70XX_SENSOR
 #include "Si70xxSensor.h"
@@ -100,7 +101,7 @@ CHIP_ERROR AppTask::AppInit()
     CHIP_ERROR err = CHIP_NO_ERROR;
     chip::DeviceLayer::Silabs::GetPlatform().SetButtonsCb(&CustomerAppTask::ButtonEventHandler);
 
-#ifdef DISPLAY_ENABLED
+#if SL_MATTER_DISPLAY_ENABLED
     GetLCD().SetCustomUI(ThermostatUI::DrawUI);
 #endif
 
@@ -200,7 +201,7 @@ void AppTask::UpdateThermoStatUI()
     const int8_t heatingC     = ConvertToPrintableTemp(heatingSetpointRaw);
     const uint8_t modeForUi   = chip::to_underlying(systemMode);
 
-#ifdef DISPLAY_ENABLED
+#if SL_MATTER_DISPLAY_ENABLED
     ThermostatUI::SetMode(modeForUi);
     ThermostatUI::SetHeatingSetPoint(heatingC);
     ThermostatUI::SetCoolingSetPoint(coolingC);
@@ -212,7 +213,7 @@ void AppTask::UpdateThermoStatUI()
     }
 #else
     ChipLogProgress(AppServer, "Thermostat Status - M:%d T:%d'C H:%d'C C:%d'C", modeForUi, currentTempC, heatingC, coolingC);
-#endif // DISPLAY_ENABLED
+#endif // SL_MATTER_DISPLAY_ENABLED
 }
 
 void AppTask::ButtonEventHandler(uint8_t button, uint8_t btnAction)
@@ -361,7 +362,7 @@ void AppTask::DMThermostatClusterInit(chip::EndpointId endpoint)
 }
 
 // emberAfThermostatClusterInitCallback — weak ZAP entry point. CRTP forwarder into AppTask.
-void emberAfThermostatClusterInitCallback(EndpointId endpoint)
+void emberAfThermostatClusterInitCallback(chip::EndpointId endpoint)
 {
     CustomerAppTask::GetAppTask().DMThermostatClusterInit(endpoint);
 }

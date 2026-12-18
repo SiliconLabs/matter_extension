@@ -132,7 +132,20 @@ extern uint32_t SystemCoreClock;
 
 #if defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1)
 void sl_matter_em4_check(uint32_t expected_idle_time_ms);
+void sl_matter_em4_cancel(void);
 #endif // defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1)
+
+#if defined(SL_CATALOG_WATCHDOG_MANAGER_PRESENT)
+#include "sli_watchdog_manager.h"
+#define portTASK_SWITCH_HOOK(pxTCB) sli_watchdog_manager_platform_feed()
+
+#if defined(SL_CATALOG_POWER_MANAGER_PRESENT)
+// ISR-only wakeups inside a tickless sleep run in EM0 without returning to the idle task,
+// so the watchdog is disabled for the duration of the sleep.
+void sl_matter_watchdog_pre_sleep(void);
+void sl_matter_watchdog_post_sleep(void);
+#endif // SL_CATALOG_POWER_MANAGER_PRESENT
+#endif // SL_CATALOG_WATCHDOG_MANAGER_PRESENT
 
 /*-----------------------------------------------------------
  * Application specific definitions.
@@ -151,6 +164,10 @@ void sl_matter_em4_check(uint32_t expected_idle_time_ms);
 #define configUSE_TICKLESS_IDLE 1
 #if defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1)
 #define configPRE_SLEEP_PROCESSING(x) sl_matter_em4_check(x)
+#define configPOST_SLEEP_PROCESSING(x) sl_matter_em4_cancel()
+#elif defined(SL_CATALOG_WATCHDOG_MANAGER_PRESENT)
+#define configPRE_SLEEP_PROCESSING(x) sl_matter_watchdog_pre_sleep()
+#define configPOST_SLEEP_PROCESSING(x) sl_matter_watchdog_post_sleep()
 #endif // defined(SL_MATTER_EM4_SLEEP) && (SL_MATTER_EM4_SLEEP == 1)
 #elif (SLI_SI91X_MCU_INTERFACE && SL_ICD_ENABLED)
 #define configUSE_TICKLESS_IDLE 1
@@ -253,7 +270,7 @@ See http://www.FreeRTOS.org/RTOS-Cortex-M3-M4.html. */
 #define configUSE_PORT_OPTIMISED_TASK_SELECTION (0)
 #define configUSE_TICKLESS_IDLE_SIMPLE_DEBUG (1) /* See into vPortSuppressTicksAndSleep source code for explanation */
 #define configMAX_PRIORITIES (56)
-#define configMINIMAL_STACK_SIZE (320) /* Number of words to use for Idle and Timer stacks */
+#define configMINIMAL_STACK_SIZE (128) /* Number of words to use for Idle and Timer stacks */
 
 #if defined(HEAP_MONITORING) || (defined(TRACING_RUNTIME_STATS) && TRACING_RUNTIME_STATS == 1)
 // Required otherwise all 3 Bluetooth tasks get the same name in the stats
@@ -328,7 +345,7 @@ See http://www.FreeRTOS.org/RTOS-Cortex-M3-M4.html. */
 #define configASSERT(x)                                                                                                            \
     if ((x) == 0)                                                                                                                  \
     {                                                                                                                              \
-        taskDISABLE_INTERRUPTS();                                                                                                  \
+        portDISABLE_INTERRUPTS();                                                                                                  \
         printf("\nFREERTOS ASSERT ( %s )\n", #x);                                                                                  \
         for (;;)                                                                                                                   \
             ;                                                                                                                      \
@@ -336,7 +353,7 @@ See http://www.FreeRTOS.org/RTOS-Cortex-M3-M4.html. */
 #define configASSERTNULL(x)                                                                                                        \
     if ((x) == NULL)                                                                                                               \
     {                                                                                                                              \
-        taskDISABLE_INTERRUPTS();                                                                                                  \
+        portDISABLE_INTERRUPTS();                                                                                                  \
         for (;;)                                                                                                                   \
             ;                                                                                                                      \
     }

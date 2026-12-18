@@ -33,11 +33,11 @@ starting point for building production products on the Silicon Labs platform.
 
 ### HW Requirements
 
-For a full list of hardware requirements, see [Matter Hardware Requirements](https://docs.silabs.com/matter/2.9.2/matter-overview/#hardware-requirements) documentation.
+For a full list of hardware requirements, see [Matter Hardware Requirements](https://docs.silabs.com/matter/2.10.0/matter-overview/#hardware-requirements) documentation.
 
 ### SW Requirements
 
-For a full list of software requirements, see [Matter Software Requirements](https://docs.silabs.com/matter/2.9.2/matter-overview/#software-requirements) documentation.
+For a full list of software requirements, see [Matter Software Requirements](https://docs.silabs.com/matter/2.10.0/matter-overview/#software-requirements) documentation.
 
 ## Steps to Run Demo
 
@@ -48,12 +48,12 @@ artifact.
 
 If building the sample application on its own, a bootloader must be flashed separately
 before the application. Pre-built bootloader binaries for all supported devices are
-available at [Matter Bootloader Binaries](https://docs.silabs.com/matter/2.9.2/matter-prerequisites/matter-artifacts#matter-bootloader-binaries).
+available at [Matter Bootloader Binaries](https://docs.silabs.com/matter/2.10.0/matter-prerequisites/matter-artifacts#matter-bootloader-binaries).
 
 ### Configuration and Setup
 
 This sample app works out of the box with no additional configuration required. To customize the device, see the
-[Custom Matter Device Development](https://docs.silabs.com/matter/2.9.2/matter-references/custom-matter-device#custom-matter-device-development) guide.
+[Custom Matter Device Development](https://docs.silabs.com/matter/2.10.0/matter-references/custom-matter-device#custom-matter-device-development) guide.
 
 ### Steps for Execution
 
@@ -64,7 +64,7 @@ This sample app works out of the box with no additional configuration required. 
 
    **chip-tool (standalone or pre-built):** The pre-built chip-tool instance ships
    with the Matter Hub image. More information on using the Matter Hub is in the
-   [Silicon Labs Matter Hub Documentation](https://docs.silabs.com/matter/2.9.2/matter-thread/raspi-img).
+   [Silicon Labs Matter Hub Documentation](https://docs.silabs.com/matter/2.10.0/matter-thread/raspi-img).
    ```shell
    chip-tool pairing ble-thread 1 hex:<operationalDataset> 20202021 3840
    ```
@@ -84,10 +84,12 @@ This sample app works out of the box with no additional configuration required. 
 
    **Other:** The device can also be provisioned and controlled using the Python controller, Android, or iOS app.
 
-4. Control the device:
+4. Read EVSE state and control charging (after commissioning, use your node-id if different from 1):
    ```shell
-   chip-tool onoff on 1 1
-   chip-tool onoff off 1 1
+   chip-tool energyevse read state 1 1
+   chip-tool energyevse disable 1 1
+   chip-tool energyevse enable-charging null 6000 32000 1 1 --timedInteractionTimeoutMs 1000
+   chip-tool energyevsemode read current-mode 1 1
    ```
 
    **Note:** Push Button 1 triggers `EnergyManagementActionEventHandler`, which is not currently implemented.
@@ -107,7 +109,7 @@ This sample app works out of the box with no additional configuration required. 
 
 ## Extending Base App Implementation
 
-See [Extending Base App Implementation](https://docs.silabs.com/matter/2.9.2/matter-api-reference#extending-base-app-implementation)
+See [Extending Base App Implementation](https://docs.silabs.com/matter/2.10.0/matter-api-reference#extending-base-app-implementation)
 for how to customize application behavior using `CustomerAppTask` and CRTP `*Impl()` hooks.
 
 Per-example override API references: `autogen/AppTaskImpl.h`, `autogen/AppTask.cpp`.
@@ -150,8 +152,8 @@ directly:
 
 ## Resources
 
-- [Silicon Labs Matter over Thread Documentation](https://docs.silabs.com/matter/2.9.2/matter-thread)
-- [Matter Hub Setup](https://docs.silabs.com/matter/2.9.2/matter-thread/raspi-img)
+- [Silicon Labs Matter over Thread Documentation](https://docs.silabs.com/matter/2.10.0/matter-thread)
+- [Matter Hub Setup](https://docs.silabs.com/matter/2.10.0/matter-thread/raspi-img)
 - [chip-tool README](https://github.com/project-chip/connectedhomeip/blob/master/examples/chip-tool/README.md)
 
 ## Report Bugs & Get Support

@@ -1,0 +1,64 @@
+# Custom parameters, stored by the firmware's Custom Provision Storage.
+# For SiWx917, see: examples/platform/silabs/provision/flash/ProvisionStorageCustom.cpp
+# IDs must match kMaxCustomId (0x00FF) - offset.
+mqtt:
+    - id: 0x00ef
+      desc: "MQTT TLS Enabled"
+      name: "mqtt_tls_enabled"
+      short: "mt"
+      type: "flag"
+
+    - id: 0x00ee
+      desc: "MQTT Root CA Certificate"
+      name: "mqtt_root_ca"
+      short: "mr"
+      type: "path"
+      max: 2048
+
+    - id: 0x00ed
+      desc: "MQTT Client Private Key"
+      name: "mqtt_client_key"
+      short: "mk"
+      type: "path"
+      max: 2048
+
+    - id: 0x00ec
+      desc: "MQTT Client Certificate"
+      name: "mqtt_client_cert"
+      short: "mc"
+      type: "path"
+      max: 2048
+
+    - id: 0x00eb
+      desc: "MQTT Server Address"
+      name: "mqtt_server_address"
+      short: "ma"
+      type: "string"
+      max: 128
+
+    - id: 0x00ea
+      desc: "MQTT Server Port"
+      name: "mqtt_server_port"
+      short: "mo"
+      type: "int16u"
+
+    - id: 0x00e9
+      desc: "MQTT Client ID"
+      name: "mqtt_client_id"
+      short: "mi"
+      type: "string"
+      max: 128
+
+    - id: 0x00e8
+      desc: "MQTT Username"
+      name: "mqtt_username"
+      short: "mu"
+      type: "string"
+      max: 128
+
+    - id: 0x00e7
+      desc: "MQTT Password"
+      name: "mqtt_password"
+      short: "mw"
+      type: "string"
+      max: 128

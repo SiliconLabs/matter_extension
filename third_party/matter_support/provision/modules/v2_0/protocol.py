@@ -301,9 +301,9 @@ class WriteCommand(Command):
 
     def __init__(self, paths, args, feedback_list=[]):
         super().__init__(paths, args, Command.WRITE, "Write")
-        # Well-known arguments
+        # Well-known arguments (custom groups are handled by addCustom)
         for n, g in args.groups.items():
-            if 'options' == n:
+            if 'options' == n or n in args.custom:
                 continue
             for k, a in g.items():
                 if a.is_user_input:

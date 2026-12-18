@@ -21,7 +21,24 @@
 
 #include "demo-ui.h"
 #include "lcd.h"
+#include <app/util/config.h>
+#include <lib/support/CodeUtils.h>
 #include <platform/PlatformError.h>
+
+#if !SLI_SI91X_MCU_INTERFACE &&                                                                                                    \
+    (defined(MATTER_DM_PLUGIN_TIME_SYNCHRONIZATION_SERVER) ||                                                                      \
+     (defined(SL_MATTER_USE_CODE_DRIVEN_DATA_MODEL) && SL_MATTER_USE_CODE_DRIVEN_DATA_MODEL))
+#define SL_MATTER_TIME_SYNC_LCD_ENABLED 1
+#include <app/InteractionModelEngine.h>
+#include <app/data-model-provider/MetadataLookup.h>
+#include <app/data-model-provider/Provider.h>
+#include <clusters/TimeSynchronization/ClusterId.h>
+#include <lib/support/TimeUtils.h>
+#include <platform/PlatformManager.h>
+#include <system/SystemClock.h>
+#else
+#define SL_MATTER_TIME_SYNC_LCD_ENABLED 0
+#endif
 
 #include "dmd.h"
 #include "glib.h"
@@ -29,10 +46,6 @@
 #if defined(SLI_SI91X_MCU_INTERFACE) && (SLI_SI91X_MCU_INTERFACE)
 #include "sl_memlcd.h"
 #endif
-
-#ifdef QR_CODE_ENABLED
-#include "qrcodegen.h"
-#endif // QR_CODE_ENABLED
 
 #include "sl_board_control.h"
 
@@ -42,10 +55,12 @@
 #define QR_CODE_BORDER_SIZE 0
 #define SL_BOARD_ENABLE_DISPLAY_PIN 0
 
-#ifdef QR_CODE_ENABLED
+#if SL_MATTER_QR_CODE_ENABLED
+#include "qrcodegen.h"
+
 static uint8_t qrCode[qrcodegen_BUFFER_LEN_FOR_VERSION(QR_CODE_VERSION)];
 static uint8_t workBuffer[qrcodegen_BUFFER_LEN_FOR_VERSION(QR_CODE_VERSION)];
-#endif // QR_CODE_ENABLED
+#endif // SL_MATTER_QR_CODE_ENABLED
 
 CHIP_ERROR SilabsLCD::Init(uint8_t * name, bool initialState)
 {
@@ -196,6 +211,39 @@ void SilabsLCD::WriteStatus()
         GLIB_drawStringOnLine(&glibContext, str, lineNb++, GLIB_ALIGN_LEFT, 0, 0, true);
     }
 
+#if SL_MATTER_TIME_SYNC_LCD_ENABLED
+    bool showUTC;
+    {
+        chip::DeviceLayer::StackLock lock;
+        auto * provider = chip::app::InteractionModelEngine::GetInstance()->GetDataModelProvider();
+        chip::app::DataModel::ServerClusterFinder clusters(provider);
+        showUTC = clusters.Find({ chip::kRootEndpointId, chip::app::Clusters::TimeSynchronization::Id }).has_value();
+        if (showUTC)
+        {
+            chip::System::Clock::Microseconds64 utc;
+            const CHIP_ERROR error = chip::System::SystemClock().GetClock_RealTime(utc);
+            if (error == CHIP_NO_ERROR)
+            {
+                const auto seconds = static_cast<unsigned>((utc.count() / chip::kMicrosecondsPerSecond) % chip::kSecondsPerDay);
+                snprintf(str, sizeof(str), "UTC: %02u:%02u:%02u", seconds / chip::kSecondsPerHour,
+                         (seconds % chip::kSecondsPerHour) / chip::kSecondsPerMinute, seconds % chip::kSecondsPerMinute);
+            }
+            else
+            {
+                if (error != CHIP_ERROR_REAL_TIME_NOT_SYNCED)
+                {
+                    ChipLogError(DeviceLayer, "LCD UTC clock read failed: %" CHIP_ERROR_FORMAT, error.Format());
+                }
+                snprintf(str, sizeof(str), "UTC: not synced");
+            }
+        }
+    }
+    if (showUTC)
+    {
+        GLIB_drawStringOnLine(&glibContext, str, lineNb++, GLIB_ALIGN_LEFT, 0, 0, true);
+    }
+#endif
+
     updateDisplay();
 }
 
@@ -224,7 +272,7 @@ void SilabsLCD::SetScreen(Screen_e screen)
     case StatusScreen:
         WriteStatus();
         break;
-#ifdef QR_CODE_ENABLED
+#if SL_MATTER_QR_CODE_ENABLED
     case QRCodeScreen:
         WriteQRCode();
         break;
@@ -237,7 +285,7 @@ void SilabsLCD::SetScreen(Screen_e screen)
 
 void SilabsLCD::CycleScreens(void)
 {
-#ifdef QR_CODE_ENABLED
+#if SL_MATTER_QR_CODE_ENABLED
     if (mCurrentScreen < QRCodeScreen)
 #else
     if (mCurrentScreen < StatusScreen)
@@ -258,7 +306,7 @@ void SilabsLCD::SetStatus(DisplayStatus_t & status)
     mStatus = status;
 }
 
-#ifdef QR_CODE_ENABLED
+#if SL_MATTER_QR_CODE_ENABLED
 void SilabsLCD::WriteQRCode()
 {
     if (!qrcodegen_encodeText((const char *) mQRCodeBuffer, workBuffer, qrCode, qrcodegen_Ecc_LOW, QR_CODE_VERSION, QR_CODE_VERSION,
@@ -318,4 +366,4 @@ void SilabsLCD::LCDFillRect(uint8_t x, uint8_t y, uint8_t w, uint8_t h)
         }
     }
 }
-#endif // QR_CODE_ENABLED
+#endif // SL_MATTER_QR_CODE_ENABLED
