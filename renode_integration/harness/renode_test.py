@@ -12,6 +12,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from matter_sim import finish_renode_log
 from renode_config import DEMO_APPS, EXTRA_DEMO_APP, SANITY_TESTS
 
 
@@ -183,8 +184,11 @@ def main() -> int:
         return 130
     except Exception as exc:
         print(f"{mode} failed: {exc}", file=sys.stderr)
+        if args.sanity_test is None:
+            finish_renode_log(ok=False)
         return 1
 
+    finish_renode_log(ok=True)
     result = "completed" if args.provision else "succeeded"
     print(f"{mode} {result}")
     return 0

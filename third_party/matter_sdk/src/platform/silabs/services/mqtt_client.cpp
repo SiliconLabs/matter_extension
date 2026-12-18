@@ -771,6 +771,15 @@ CHIP_ERROR MqttClient::ProcessDisconnect()
         mConnected = false;
     }
 
+    // Paho MQTTDisconnect frees topicFilter but leaves dangling non-null pointers.
+    // Clear slots without freeing again so the next disconnect cannot double-free and
+    // subscribe can reuse empty handler slots on reconnect.
+    for (int i = 0; i < MAX_MESSAGE_HANDLERS; ++i)
+    {
+        mClient.messageHandlers[i].topicFilter = nullptr;
+        mClient.messageHandlers[i].fp          = nullptr;
+    }
+
     // NetworkDisconnect frees the live TLS context; FreeTlsContext clears any leftover stub.
     NetworkDisconnect(&mNetwork);
     FreeTlsContext();

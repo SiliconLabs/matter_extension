@@ -16,6 +16,8 @@ from contextlib import ExitStack
 from pathlib import Path
 
 DEFAULT_BUNDLE = Path(__file__).resolve().parent.parent / "out" / "bundle"
+DEFAULT_LOG_DIR = Path(__file__).resolve().parent.parent / "out" / "logs"
+RENODE_FILE_LOG_LEVEL = 3
 DEFAULT_UART_TIMEOUT_S = 600
 HUB_CONSOLE_PORT = 4540
 
@@ -58,6 +60,39 @@ def _bootstrap_default_renode_env() -> None:
 _bootstrap_default_renode_env()
 
 import test_lib
+
+
+def _renode_log_path() -> Path:
+    override = os.environ.get("RENODE_LOG_FILE", "").strip()
+    return Path(override).resolve() if override else (DEFAULT_LOG_DIR / "renode.log").resolve()
+
+
+def _sync_renode_file_log_level() -> None:
+    test_lib.execute_monitor_command(f"logLevel {RENODE_FILE_LOG_LEVEL} file")
+
+
+def attach_renode_log_file() -> None:
+    """Register Renode ``logFile`` output, device UART stays on ``enable_cli_logging``."""
+    path = _renode_log_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    test_lib.set_log_file(str(path), log_level=RENODE_FILE_LOG_LEVEL, flush_every_write=True)
+    _sync_renode_file_log_level()
+
+
+def finish_renode_log(*, ok: bool) -> None:
+    """On success drop the log file, on failure keep it and point to the workflow artifact."""
+    path = _renode_log_path()
+    if ok:
+        path.unlink(missing_ok=True)
+        return
+    if not path.is_file():
+        return
+    print(
+        f"Renode simulator log: {path}. "
+        "Download the renode-log-* artifact from this job for details.",
+        file=sys.stderr,
+        flush=True,
+    )
 
 
 def _register_uart_tester(
@@ -157,6 +192,7 @@ class MatterSim:
 
     def boot(self) -> None:
         """Create the hub and RCP machines and cold-boot the hub Linux guest."""
+        attach_renode_log_file()
         guest = self.bundle_dir / "guest-rootfs"
         rcp = self.bundle_dir / "rcp"
         commands = [
@@ -201,6 +237,8 @@ class MatterSim:
             "start",
         ]
         for command in commands:
+            if command == "start":
+                _sync_renode_file_log_level()
             test_lib.execute_monitor_command(command)
 
     def load_thread_checkpoint(
@@ -216,6 +254,7 @@ class MatterSim:
         test_lib.execute_monitor_command(f"EmulationManager Load @{ckpt}")
         test_lib.execute_monitor_command(f"path add @{self.bundle_dir / 'renode'}")
         test_lib.execute_monitor_command("logLevel 3")
+        attach_renode_log_file()
         test_lib.execute_monitor_command('mach set "matter_hub"')
         if self._socket_consoles:
             test_lib.execute_monitor_command(
@@ -224,6 +263,7 @@ class MatterSim:
             self._console_ports.add(hub_console_port)
             test_lib.execute_monitor_command("connector Connect sysbus.uart1 matter_hub_console")
         test_lib.execute_monitor_command('mach set "matter_hub"')
+        _sync_renode_file_log_level()
         test_lib.execute_monitor_command("start")
 
     def attach_matter_soc(
